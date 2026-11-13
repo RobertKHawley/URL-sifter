@@ -238,14 +238,16 @@ export async function skipPageManually(
     manualSkip: true,
     note: [current.note, "Skipped manually after review."].filter(Boolean).join(" "),
   }));
+  let cacheUpdated = false;
   try {
     if (page.visitedUrl) {
-      await putCachedLink({
+      const entry = await putCachedLink({
         url: page.visitedUrl,
         status: "skipped",
         title: page.pageTitle,
         manualSkip: true,
       });
+      cacheUpdated = entry !== null;
     }
   } catch (error) {
     logActivity({
@@ -255,7 +257,7 @@ export async function skipPageManually(
       detail: error instanceof Error ? error.message : String(error),
     });
   }
-  if (page.visitedUrl) {
+  if (cacheUpdated) {
     state.setCachedLink(rowIndex, { status: "skipped", cachedAt: Date.now() });
   }
   logActivity({

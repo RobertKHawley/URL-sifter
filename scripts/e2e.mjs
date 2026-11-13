@@ -173,6 +173,7 @@ try {
     .locator("textarea")
     .first()
     .fill("Is this item in stock?");
+  await appPage.getByLabel("Page pass rule pass expression").fill("SUM() >= 0.9");
 
   // Save the whole screening configuration as a preset.
   await appPage.getByRole("button", { name: "Presets" }).first().click();
@@ -181,6 +182,16 @@ try {
   await presets.getByRole("button", { name: "Save preset" }).click();
   await presets.getByText(/Saved preset/).waitFor({ timeout: 10_000 });
   await presets.getByLabel("Close").click();
+
+  // Loading the preset restores the saved check configuration.
+  await checkCard.locator(".input--title").fill("In stock edited");
+  await appPage.getByRole("button", { name: "Presets" }).first().click();
+  const loadPresets = appPage.getByRole("dialog", { name: "Screening presets" });
+  acceptNextDialog(appPage);
+  await loadPresets.getByRole("button", { name: "Load", exact: true }).click();
+  await loadPresets.getByText(/Loaded “Demo product screen”/).waitFor({ timeout: 10_000 });
+  await loadPresets.getByLabel("Close").click();
+  assert.equal(await checkCard.locator(".input--title").inputValue(), "In stock");
 
   // First run: pause on the match, then skip it manually.
   await appPage.getByRole("button", { name: /^Start screening$/ }).click();
