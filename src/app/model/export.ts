@@ -87,7 +87,8 @@ export function buildExportTable(data: WorkspaceData): ExportTable {
     });
     extraColumns.push({
       header: `Pre: ${filter.label} (verdict)`,
-      value: (index) => verdictLabel(data.rows[index]?.prefilter?.checks[filter.id]?.verdict),
+      value: (index) =>
+        verdictLabel(data.rows[index]?.prefilter?.checks[filter.id]?.verdict, filter.inverted),
     });
   }
 
@@ -98,7 +99,8 @@ export function buildExportTable(data: WorkspaceData): ExportTable {
     });
     extraColumns.push({
       header: `Page: ${check.label} (verdict)`,
-      value: (index) => verdictLabel(data.rows[index]?.page?.checks[check.id]?.verdict),
+      value: (index) =>
+        verdictLabel(data.rows[index]?.page?.checks[check.id]?.verdict, check.inverted),
     });
   }
 

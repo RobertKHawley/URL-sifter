@@ -464,7 +464,11 @@ function RowDetail({
                       <strong>{filter.label}</strong>
                       <span className="subtle">{formatProbability(result.probability)}</span>
                     </div>
-                    <OutcomeBadge outcome={result.outcome} verdict={result.verdict} />
+                    <OutcomeBadge
+                      outcome={result.outcome}
+                      verdict={result.verdict}
+                      inverted={filter.inverted}
+                    />
                   </div>
                 );
               })}
@@ -530,10 +534,15 @@ function RowDetail({
                     <div>
                       <strong>{check.label}</strong>
                       <span className="subtle">
-                        {formatProbability(result.probability)} · {verdictLabel(result.verdict)}
+                        {formatProbability(result.probability)} ·{" "}
+                        {verdictLabel(result.verdict, check.inverted)}
                       </span>
                     </div>
-                    <OutcomeBadge outcome={result.outcome} verdict={result.verdict} />
+                    <OutcomeBadge
+                      outcome={result.outcome}
+                      verdict={result.verdict}
+                      inverted={check.inverted}
+                    />
                   </div>
                 );
               })}

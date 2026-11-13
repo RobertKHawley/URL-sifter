@@ -6,6 +6,7 @@ import {
   passesScreen,
   thresholdError,
   verdictFor,
+  verdictLabel,
 } from "./decision";
 
 describe("decision helpers", () => {
@@ -81,6 +82,13 @@ describe("decision helpers", () => {
     const invertedNo = evaluateProbability(0.96, invertedCheck);
     expect(invertedNo.probability).toBeCloseTo(0.04);
     expect(invertedNo).toMatchObject({ verdict: "no", outcome: "fail" });
+  });
+
+  it("swaps the displayed answer label for inverted checks", () => {
+    expect(verdictLabel("yes", true)).toBe("No");
+    expect(verdictLabel("no", true)).toBe("Yes");
+    expect(verdictLabel("uncertain", true)).toBe("Uncertain");
+    expect(verdictLabel(undefined, true)).toBe("—");
   });
 
   it("formats probabilities", () => {

@@ -172,15 +172,23 @@ export function StatusBadge({ status }: { status: OverallStatus }) {
 export function OutcomeBadge({
   outcome,
   verdict,
+  inverted = false,
 }: {
   outcome: CheckOutcome;
   verdict?: Verdict;
+  inverted?: boolean;
 }) {
+  const passLabel = inverted ? "No" : "Yes";
+  const failLabel = inverted ? "Yes" : "No";
   if (outcome === "error") return <Badge tone="bad">Error</Badge>;
-  if (outcome === "fail") return <Badge tone="bad">No</Badge>;
+  if (outcome === "fail") return <Badge tone="bad">{failLabel}</Badge>;
   if (outcome === "uncertain") return <Badge tone="warn">Uncertain</Badge>;
-  if (outcome === "pass") return <Badge tone="good">Yes</Badge>;
-  return <Badge tone="neutral">{verdict === "yes" ? "Yes" : verdict === "no" ? "No" : "—"}</Badge>;
+  if (outcome === "pass") return <Badge tone="good">{passLabel}</Badge>;
+  return (
+    <Badge tone="neutral">
+      {verdict === "yes" ? passLabel : verdict === "no" ? failLabel : "—"}
+    </Badge>
+  );
 }
 
 export function Callout({

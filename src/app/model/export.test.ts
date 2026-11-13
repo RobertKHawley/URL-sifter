@@ -134,6 +134,17 @@ describe("export", () => {
     );
   });
 
+  it("swaps the exported verdict label for inverted checks", () => {
+    const workspace = makeWorkspace();
+    workspace.filters[0].inverted = true;
+    workspace.checks[0].inverted = true;
+    const table = buildExportTable(workspace);
+    expect(table.rows[0]).toEqual(
+      expect.arrayContaining(["92.0%", "No", "81.0%", "No"]),
+    );
+    expect(table.rows[1]).toEqual(expect.arrayContaining(["8.0%", "Yes"]));
+  });
+
   it("escapes tabs, newlines, and quotes in TSV output", () => {
     const table = buildExportTable(makeWorkspace());
     const tsv = toTsv(table);

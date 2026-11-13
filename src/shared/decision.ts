@@ -68,7 +68,11 @@ export function outcomeLabel(outcome: CheckOutcome): string {
   }
 }
 
-export function verdictLabel(verdict: Verdict | undefined): string {
+export function verdictLabel(verdict: Verdict | undefined, inverted = false): string {
+  if (inverted) {
+    if (verdict === "yes") verdict = "no";
+    else if (verdict === "no") verdict = "yes";
+  }
   switch (verdict) {
     case "yes":
       return "Yes";

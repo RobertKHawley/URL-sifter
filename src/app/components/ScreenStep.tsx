@@ -457,7 +457,11 @@ function PageChecks({
               <strong>{check.label}</strong>
               <span className="subtle">{formatProbability(result.probability)}</span>
             </div>
-            <OutcomeBadge outcome={result.outcome} verdict={result.verdict} />
+            <OutcomeBadge
+              outcome={result.outcome}
+              verdict={result.verdict}
+              inverted={check.inverted}
+            />
             {result.error ? <span className="field-error">{result.error}</span> : null}
           </div>
         );

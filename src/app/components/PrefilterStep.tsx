@@ -493,7 +493,11 @@ export function PrefilterStep({
                           <td key={filter.id}>
                             {result ? (
                               <span className="check-cell">
-                                <OutcomeBadge outcome={result.outcome} verdict={result.verdict} />
+                                <OutcomeBadge
+                                  outcome={result.outcome}
+                                  verdict={result.verdict}
+                                  inverted={filter.inverted}
+                                />
                                 <span className="subtle">{formatProbability(result.probability)}</span>
                               </span>
                             ) : (
