@@ -120,14 +120,15 @@ export function ResultsStep() {
 
       {prefilterStale ? (
         <Callout tone="warning" title="Pre-screen results are stale">
-          The filters, URL column, data, or TypeSafe model changed after pre-screening. Re-run
-          pre-screening if you need results that match the current configuration.
+          The filters, pass rule, cache policy, URL column, data, or TypeSafe model changed after
+          pre-screening. Re-run pre-screening if you need results that match the current
+          configuration.
         </Callout>
       ) : null}
       {pageRunStale ? (
         <Callout tone="warning" title="Page results are stale">
-          Targets, checks, thresholds, or the TypeSafe model changed after the page run. Start a new
-          run to refresh them.
+          Targets, checks, pass rules, thresholds, the cache policy, or the TypeSafe model changed
+          after the page run. Start a new run to refresh them.
         </Callout>
       ) : null}
 

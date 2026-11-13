@@ -411,8 +411,9 @@ export function PrefilterStep({
         ) : null}
 
         {stale ? (
-          <Callout tone="warning" title="Filters changed after pre-screening">
-            Re-run pre-screening so the queue matches the current filters.
+          <Callout tone="warning" title="Pre-screen settings changed">
+            Filters, the pre-screen pass rule, the cache policy, or the model changed. Re-run
+            pre-screening so the queue matches the current configuration.
           </Callout>
         ) : null}
       </Card>

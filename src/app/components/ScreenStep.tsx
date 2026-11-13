@@ -227,8 +227,9 @@ export function ScreenStep({
           title="Configuration changed since this run started"
           action={<Button onClick={() => setActiveStep("checks")}>Open page checks</Button>}
         >
-          Targets, checks, thresholds, filters, or the model changed. Start a new run to use the new
-          configuration; the current results still reflect the configuration used to produce them.
+          Targets, checks, pass rules, thresholds, filters, the cache policy, or the model changed.
+          Start a new run to use the new configuration; the current results still reflect the
+          configuration used to produce them.
         </Callout>
       ) : null}
 

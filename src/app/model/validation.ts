@@ -180,7 +180,7 @@ export function screeningIssues(data: WorkspaceData, hasApiKey: boolean): string
 
   if (!hasApiKey) issues.push("Add your TypeSafe API key in Settings.");
   if (prefilterIsStale(data)) {
-    issues.push("The row filters changed after pre-screening. Re-run pre-screening.");
+    issues.push("The pre-screen settings changed after pre-screening. Re-run pre-screening.");
   }
   if (data.prefilter.status !== "done") {
     issues.push("Pre-screen the rows before starting the page run.");
