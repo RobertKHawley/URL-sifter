@@ -41,7 +41,7 @@ Use `npm run build:chrome` or `npm run build:firefox` to build one target. The t
 2. **Settings**: add your TypeSafe API key. It is encrypted with AES-GCM; the non-extractable key is stored in IndexedDB and the ciphertext in `chrome.storage.local`. Use **Test connection** to verify the endpoint and model.
 3. **Pre-screen**: add row filters. Each filter targets a column (or the whole row) and asks one yes/no question. Defaults are pass at ≥ 70% and fail at ≤ 30%; between the thresholds is *uncertain*. The run policy controls whether uncertain rows pass. Use **Flip yes/no** to swap the pass/fail labels and treat the opposite answer as Yes. The green boundary always means pass and the red boundary always means fail. Result badges keep the pass/fail colour and show the answer that produced it, so an inverted pass is labelled No. Use **Use thresholds** to turn a filter's gating off while keeping its probability available to the pass rule. Add at least one filter, or run validation only.
 4. **Row pass rule**: optionally combine filter answers into one rule. Leave the expression blank to require every filter with thresholds enabled to pass.
-5. **Page checks**: optionally add page targets and descriptions. Add checks, bind each to a target or the full page, and set thresholds. Checks use the same **Flip yes/no** and **Use thresholds** controls as row filters. Add at least one check. Optionally define a page pass rule.
+5. **Page checks**: optionally add page targets and descriptions. Add checks, bind each to a target or the full page, and set thresholds. Checks use the same **Flip yes/no** and **Use thresholds** controls as row filters. Add at least one check. Optionally define a page pass rule; when present, it is an additional condition and every check with thresholds enabled must still pass.
 6. **Run behavior**: choose the delay, settle time, text cap, uncertain policy, whether to pause on a match, and whether to reuse cached link outcomes.
 7. **Screen**: start the run. A background runner tab visits queued URLs with a delay. A match pauses the run and brings the tab forward, unless automatic continuation is enabled. Review a match and either continue or use **Skip match and continue**.
 8. **Results**: download or copy the augmented TSV. Each check contributes `<label> (p)` and `<label> (verdict)` columns. Pass rules, cached status, target selector/source/character metadata, and notes are included. JSON export includes the structured results.
@@ -57,7 +57,7 @@ Use `npm run build:chrome` or `npm run build:firefox` to build one target. The t
    The top few candidate selectors are extracted and validated; the first non-empty one is cached.
 5. If no target is configured, extract all visible page text. If a target cannot be resolved, fall back to full page text and mark the extraction as a fallback.
 6. Bundle all questions for each target context into one Jev request. Send requests for different contexts in parallel.
-7. Evaluate the page pass rule. If it passes, mark the row `matched` and either pause or continue. Otherwise mark it `skipped` and continue after the delay.
+7. Require every page check with thresholds enabled to pass, then evaluate the page pass rule. If both conditions pass, mark the row `matched` and either pause or continue. Otherwise mark it `skipped` and continue after the delay.
 
 The extension never asks an LLM to invent a selector. Code produces the candidate selectors; Jev only chooses among regions that actually exist.
 
@@ -94,7 +94,7 @@ SUM(f1, f2) > 1.2
 
 `AND` and `OR` combine comparisons naturally, e.g. `f1 > 0.7 AND f2 > 0.7`. For the product of two scores, write `f1 * f2`.
 
-Leave the expression blank for the simple default: every check with thresholds enabled must pass. Individual check thresholds still control each check's yes/no verdict and the values counted by `COUNT()`.
+Leave the expression blank for the simple default: every check with thresholds enabled must pass. For page checks, a non-blank expression is an additional condition: every check with thresholds enabled must also pass, so an expression cannot override a failed check. Individual check thresholds still control each check's yes/no verdict and the values counted by `COUNT()`.
 
 When thresholds are off, the check still runs and its probability remains available through its reference. It is excluded from the blank-expression default and from no-argument `COUNT()` and `SUM()`. Explicit score references and `SUM(ref)` still use it; `COUNT(ref)` treats it as not passing because it has no threshold verdict.
 

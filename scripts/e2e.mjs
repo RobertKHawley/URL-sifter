@@ -201,7 +201,9 @@ try {
   assert.match(await checkCard.innerText(), /Thresholds are off/);
   await checkThresholdsToggle.check();
 
-  await appPage.getByLabel("Page pass rule pass expression").fill("SUM() >= 0.9");
+  // The expression always passes, but it is an additional condition: the individual
+  // In stock check must still pass. The first match must therefore be the in-stock item.
+  await appPage.getByLabel("Page pass rule pass expression").fill("c1 > 0.01");
 
   // Save the whole screening configuration as a preset.
   await appPage.getByRole("button", { name: "Presets" }).first().click();
@@ -270,6 +272,11 @@ try {
   assert.match(resultsText, /Skipped/);
   assert.match(resultsText, /Filtered out/);
   assert.match(resultsText, /Duplicate URL/);
+  assert.equal(
+    await appPage.locator(".results-table tbody tr.result-row").filter({ hasText: "Skipped" }).count(),
+    2,
+    "the page expression must not override the two pages that failed the In stock check",
+  );
   await appPage.screenshot({
     path: join(tmpdir(), "url-sifter-e2e-results.png"),
     fullPage: true,

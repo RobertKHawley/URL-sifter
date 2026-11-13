@@ -5,6 +5,7 @@ import { evaluateProbability, passesScreen } from "../../shared/decision";
 import type { NoulAnswer } from "../../shared/jev";
 import {
   compileLogic,
+  enabledChecksPassed,
   evaluateCompiledLogic,
   formatLogicValue,
 } from "../../shared/logic";
@@ -484,25 +485,28 @@ async function runLoop(apiKey: string, tabId: number): Promise<void> {
           continue;
         }
 
+        const refValues = checks.map((check) => {
+          const result = checkResults[check.id];
+          const enabled = check.thresholdsEnabled !== false;
+          return {
+            ref: check.ref,
+            score: result?.probability ?? 0,
+            passed: enabled && result ? passesScreen(result.outcome, settings.onUncertain) : false,
+            enabled,
+          };
+        });
         const pageEvaluation = evaluateCompiledLogic(
           ruleProgram,
-          checks.map((check) => {
-            const result = checkResults[check.id];
-            const enabled = check.thresholdsEnabled !== false;
-            return {
-              ref: check.ref,
-              score: result?.probability ?? 0,
-              passed: enabled && result ? passesScreen(result.outcome, settings.onUncertain) : false,
-              enabled,
-            };
-          }),
+          refValues,
           pageRule.scoreThreshold,
         );
+        const checksPassed = enabledChecksPassed(refValues);
+        const pagePassed = checksPassed && pageEvaluation.passed;
         const passNote = pageRule.expression.trim()
-          ? `Pass rule returned ${formatLogicValue(pageEvaluation)}.`
+          ? `All enabled page checks passed; pass rule returned ${formatLogicValue(pageEvaluation)}.`
           : "All enabled page checks passed.";
 
-        if (pageEvaluation.passed) {
+        if (pagePassed) {
           store.setPageRow(rowIndex, {
             ...pageBase,
             rule: pageEvaluation,
@@ -525,7 +529,7 @@ async function runLoop(apiKey: string, tabId: number): Promise<void> {
               index,
               currentRow: undefined,
               lastMatchRow: rowIndex,
-              note: "A page passed the pass rule. Review it, then continue screening when ready.",
+              note: "A page matched. Review it, then continue screening when ready.",
             });
             logUsage(usage);
             await activateTab(tabId);
@@ -561,11 +565,16 @@ async function runLoop(apiKey: string, tabId: number): Promise<void> {
             return !result || !passesScreen(result.outcome, settings.onUncertain);
           })
           .map((check) => check.label);
-        const failureText = failing.length
-          ? `Failed: ${failing.join(", ")}.`
-          : pageEvaluation.kind === "score"
-            ? `Pass rule score ${formatLogicValue(pageEvaluation)} did not reach ${pageEvaluation.threshold}.`
-            : "The pass rule returned false.";
+        const failureParts: string[] = [];
+        if (failing.length) failureParts.push(`Failed: ${failing.join(", ")}.`);
+        if (pageRule.expression.trim() && !pageEvaluation.passed) {
+          failureParts.push(
+            pageEvaluation.kind === "score"
+              ? `Pass rule score ${formatLogicValue(pageEvaluation)} did not reach ${pageEvaluation.threshold}.`
+              : "The pass rule returned false.",
+          );
+        }
+        const failureText = failureParts.join(" ");
         store.setPageRow(rowIndex, {
           ...pageBase,
           rule: pageEvaluation,

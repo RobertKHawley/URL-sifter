@@ -84,6 +84,10 @@ export function evaluateLogic(
   return evaluateCompiledLogic(program, refs, rule.scoreThreshold);
 }
 
+export function enabledChecksPassed(refs: LogicRefValue[]): boolean {
+  return refs.filter((item) => item.enabled !== false).every((item) => item.passed);
+}
+
 export function evaluateCompiledLogic(
   program: LogicProgram,
   refs: LogicRefValue[],
@@ -91,9 +95,7 @@ export function evaluateCompiledLogic(
 ): LogicEvaluation {
   const values = new Map(refs.map((item) => [item.ref, item]));
   if (!program.root) {
-    const passed = refs
-      .filter((item) => item.enabled !== false)
-      .every((item) => item.passed);
+    const passed = enabledChecksPassed(refs);
     return { kind: "boolean", value: passed, passed };
   }
 

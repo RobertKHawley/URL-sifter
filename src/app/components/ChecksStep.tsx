@@ -330,13 +330,14 @@ export function ChecksStep({
 
         <LogicRuleEditor
           title="Page pass rule"
-          description="Combine page-check answers into one pass rule. Leave it blank to require every check to pass."
+          description="Add an optional page-level condition. Every check with thresholds enabled must pass, and this rule must also pass. Leave it blank to use the individual checks alone."
           rule={pageRule}
           refs={checks.map((check) => ({
             ref: check.ref,
             label: check.label || "Untitled check",
           }))}
           onChange={updatePageRule}
+          gateWithChecks
         />
       </Card>
 
@@ -448,8 +449,8 @@ export function ChecksStep({
           <span className="subtle">
             {prefilter.status === "done"
               ? settings.pauseOnMatch
-                ? "The run pauses when a page passes the pass rule."
-                : "The run continues automatically when a page passes the pass rule."
+                ? "The run pauses when a page matches the checks and pass rule."
+                : "The run continues automatically when a page matches the checks and pass rule."
               : "Finish pre-screening to build the queue."}
           </span>
         </div>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   compileLogic,
+  enabledChecksPassed,
   evaluateLogic,
   formatLogicValue,
   LogicError,
@@ -65,6 +66,17 @@ describe("logic rules", () => {
     expect(Number(run("SUM()", 1, values).value)).toBeCloseTo(0.8);
     expect(Number(run("f2", 1, values).value)).toBeCloseTo(0.4);
     expect(run("COUNT(f2)", 1, values)).toMatchObject({ value: 0 });
+  });
+
+  it("keeps enabled checks as a separate gate for expression results", () => {
+    expect(enabledChecksPassed([refs[0], refs[2]])).toBe(true);
+    expect(enabledChecksPassed([refs[0], refs[1]])).toBe(false);
+    expect(enabledChecksPassed([refs[0], { ...refs[1], enabled: false }])).toBe(true);
+
+    const expressionPasses = run("f1 > 0.5");
+    expect(expressionPasses.passed).toBe(true);
+    expect(enabledChecksPassed([refs[0], refs[2]]) && expressionPasses.passed).toBe(true);
+    expect(enabledChecksPassed([refs[0], refs[1]]) && expressionPasses.passed).toBe(false);
   });
 
   it("accepts score thresholds above one", () => {

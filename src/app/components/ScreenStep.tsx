@@ -80,8 +80,8 @@ export function ScreenStep({
             <h2>Ready when you are</h2>
             <p>
               The extension opens a dedicated runner tab, visits queued URLs in order, extracts
-              target text, and applies your page pass rule. It pauses on a match, or keeps going
-              when automatic continuation is enabled.
+              target text, and requires every enabled check plus your optional page pass rule. It
+              pauses on a match, or keeps going when automatic continuation is enabled.
             </p>
           </div>
           <div className="hero-mark">
@@ -240,7 +240,7 @@ export function ScreenStep({
               <Badge tone="good">
                 <CheckIcon size={13} /> Match
               </Badge>
-              <h3>{matchPage.pageTitle || "Page passed the pass rule"}</h3>
+              <h3>{matchPage.pageTitle || "Page matched"}</h3>
               <p className="url-line">{matchPage.visitedUrl}</p>
             </div>
             <div className="button-row">
@@ -546,7 +546,7 @@ function runHeadline(status: RunStatus, currentPage?: PageResult, matchPage?: Pa
     case "running":
       return currentPage?.pageTitle || "Visiting the next URL…";
     case "paused_match":
-      return matchPage?.pageTitle || "A page passed the pass rule";
+      return matchPage?.pageTitle || "A page matched";
     case "paused_error":
       return "The run needs attention";
     case "paused_user":
