@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Job Listing Sifter",
+  "name": "URL Sifter",
   "version": "0.1.0",
-  "description": "Screen job listings with Jev judgments, cached CSS selectors, and an auditable local run log.",
+  "description": "Screen URLs with Jev judgments, cached selectors, linked pass rules, and reusable presets.",
   "permissions": [
     "storage",
     "tabs",
@@ -19,7 +19,7 @@
     ]
   },
   "action": {
-    "default_title": "Open Job Listing Sifter",
+    "default_title": "Open URL Sifter",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -47,7 +47,7 @@
   ],
   "browser_specific_settings": {
     "gecko": {
-      "id": "job-listing-sifter@robha.local",
+      "id": "url-sifter@robha.local",
       "strict_min_version": "140.0",
       "data_collection_permissions": {
         "required": [

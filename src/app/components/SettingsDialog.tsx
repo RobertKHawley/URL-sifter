@@ -3,6 +3,7 @@ import type { ModelInfo } from "../../shared/jev";
 import { testTypeSafeConnection } from "../api/connection";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { clearApiKey, saveApiKey } from "../storage/apiKey";
+import { clearLinkCache, getLinkCacheCount } from "../storage/linkCache";
 import {
   clearSelectorCache,
   getSelectorCacheCount,
@@ -31,6 +32,7 @@ export function SettingsDialog({
   const [testing, setTesting] = useState(false);
   const [models, setModels] = useState<ModelInfo[] | null>(null);
   const [cacheCount, setCacheCount] = useState(0);
+  const [linkCacheCount, setLinkCacheCount] = useState(0);
 
   useEffect(() => {
     if (!open) return;
@@ -40,6 +42,9 @@ export function SettingsDialog({
     getSelectorCacheCount()
       .then(setCacheCount)
       .catch(() => setCacheCount(0));
+    getLinkCacheCount()
+      .then(setLinkCacheCount)
+      .catch(() => setLinkCacheCount(0));
   }, [open, hasApiKey]);
 
   const handleSave = async () => {
@@ -258,6 +263,35 @@ export function SettingsDialog({
           <div className="settings-heading">
             <ShieldIcon size={20} />
             <div>
+              <h3>Link cache</h3>
+              <p>
+                Stores whether a link was previously filtered out, matched, or skipped. Choose in
+                the pre-screen step whether cached outcomes are reused.
+              </p>
+            </div>
+          </div>
+          <div className="saved-key">
+            <div>
+              <strong>{linkCacheCount.toLocaleString()} cached links</strong>
+              <p className="subtle">Stored locally in IndexedDB.</p>
+            </div>
+            <Button
+              variant="danger"
+              onClick={() => {
+                if (!window.confirm("Clear every cached link outcome?")) return;
+                void clearLinkCache().then(() => setLinkCacheCount(0));
+              }}
+              disabled={linkCacheCount === 0}
+            >
+              <TrashIcon size={15} /> Clear link cache
+            </Button>
+          </div>
+        </section>
+
+        <section className="settings-section">
+          <div className="settings-heading">
+            <ShieldIcon size={20} />
+            <div>
               <h3>Data and privacy</h3>
               <p>No telemetry, analytics, or remote logging.</p>
             </div>
@@ -272,8 +306,8 @@ export function SettingsDialog({
               IndexedDB, so another website cannot read the key material.
             </li>
             <li>
-              Results, the TSV source, and cached selectors stay in this browser. Exported TSV/JSON
-              files are created locally.
+              Results, the TSV source, cached selectors, link outcomes, and presets stay in this
+              browser. Exported TSV/JSON files are created locally.
             </li>
             <li>
               The runner visits URLs from your data. Add a delay and only run this against sources you

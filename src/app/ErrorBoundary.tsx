@@ -13,7 +13,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBound
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error("Job Listing Sifter crashed", error, info);
+    console.error("URL Sifter crashed", error, info);
   }
 
   render() {

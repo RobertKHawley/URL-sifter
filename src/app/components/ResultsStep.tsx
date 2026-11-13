@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { formatProbability, verdictLabel } from "../../shared/decision";
+import { formatLogicValue } from "../../shared/logic";
 import { parseHttpUrl } from "../../shared/url";
 import type { PageResult, RowState, WorkspaceData } from "../../shared/types";
 import {
@@ -7,6 +8,7 @@ import {
   buildJsonExport,
   toTsv,
 } from "../model/export";
+import { skipPageManually } from "../engine/screeningController";
 import { prefilterIsStale, runIsStale } from "../model/signatures";
 import { overallRowStatus, summaryCounts } from "../model/status";
 import { useWorkspaceStore } from "../state/workspaceStore";
@@ -80,7 +82,7 @@ export function ResultsStep() {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `job-screening-${new Date().toISOString().slice(0, 10)}.${extension}`;
+    anchor.download = `url-screening-${new Date().toISOString().slice(0, 10)}.${extension}`;
     document.body.append(anchor);
     anchor.click();
     anchor.remove();
@@ -139,7 +141,7 @@ export function ResultsStep() {
           <strong>{summary.passed}</strong>
         </div>
         <div className="stat-card">
-          <span className="stat-label">Visited</span>
+          <span className="stat-label">Page screened</span>
           <strong>{summary.visited}</strong>
         </div>
         <div className="stat-card stat-card--good">
@@ -294,6 +296,15 @@ export function ResultsStep() {
             <code>Page: … (p)</code> and <code>Page: … (verdict)</code> are the same for page checks.
           </li>
           <li>
+            <code>__prefilter_rule</code> and <code>__page_rule</code> record the pass-rule result;
+            the matching <code>_pass</code> columns record the boolean decision. A flipped
+            pre-screen filter uses its effective probability, so <code>1 - Jev</code>.
+          </li>
+          <li>
+            <code>__cache_status</code> shows whether the row reused a previously cached link
+            outcome, and <code>__cache_checked_at</code> records when it was cached.
+          </li>
+          <li>
             <code>Target: …</code> columns record the cached CSS selector, extraction source, and
             character count for each configured target.
           </li>
@@ -391,7 +402,14 @@ function ResultRow({
       {expanded ? (
         <tr className="detail-row">
           <td colSpan={columns.length + 4}>
-            <RowDetail row={row} filters={filters} checks={checks} targets={targets} page={page} />
+            <RowDetail
+              rowIndex={rowIndex}
+              row={row}
+              filters={filters}
+              checks={checks}
+              targets={targets}
+              page={page}
+            />
           </td>
         </tr>
       ) : null}
@@ -400,12 +418,14 @@ function ResultRow({
 }
 
 function RowDetail({
+  rowIndex,
   row,
   filters,
   checks,
   targets,
   page,
 }: {
+  rowIndex: number;
   row: RowState | undefined;
   filters: WorkspaceData["filters"];
   checks: WorkspaceData["checks"];
@@ -419,7 +439,20 @@ function RowDetail({
           <h4>Pre-screen</h4>
           {row?.prefilter ? (
             <>
-              <p className="subtle">{row.prefilter.status.replaceAll("_", " ")}</p>
+              <p className="subtle">
+                {row.prefilter.status.replaceAll("_", " ")}
+                {row.prefilter.cached ? ` · reused cached ${row.prefilter.cached} outcome` : ""}
+              </p>
+              {row.prefilter.note ? <p className="subtle">{row.prefilter.note}</p> : null}
+              {row.prefilter.rule ? (
+                <div className="detail-check">
+                  <div>
+                    <strong>Pre-screen pass rule</strong>
+                    <span className="subtle">{formatLogicValue(row.prefilter.rule)}</span>
+                  </div>
+                  <OutcomeBadge outcome={row.prefilter.rule.passed ? "pass" : "fail"} />
+                </div>
+              ) : null}
               {filters.map((filter) => {
                 const result = row.prefilter?.checks[filter.id];
                 if (!result) return null;
@@ -459,6 +492,34 @@ function RowDetail({
                   </>
                 ) : null}
               </p>
+              <div className="button-row">
+                {page.cached ? <Badge tone="info">cached outcome</Badge> : null}
+                {page.manualSkip ? <Badge tone="warn">skipped manually</Badge> : null}
+                {page.status === "matched" ? (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => {
+                      if (!window.confirm("Mark this matched page as skipped?")) return;
+                      void skipPageManually(rowIndex);
+                    }}
+                  >
+                    Skip match
+                  </Button>
+                ) : null}
+              </div>
+              {page.rule ? (
+                <div className="detail-check">
+                  <div>
+                    <strong>Page pass rule</strong>
+                    <span className="subtle">
+                      {formatLogicValue(page.rule)}
+                      {page.rule.kind === "score" ? ` · threshold ${page.rule.threshold}` : ""}
+                    </span>
+                  </div>
+                  <OutcomeBadge outcome={page.rule.passed ? "pass" : "fail"} />
+                </div>
+              ) : null}
               {checks.map((check) => {
                 const result = page.checks[check.id];
                 if (!result) return null;

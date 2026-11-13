@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 
 const projectRoot = resolve(import.meta.dirname, "..");
 const chromeDir = join(projectRoot, "dist/chrome");
-const demo = await readFile(join(projectRoot, "demo/jobs.tsv"), "utf8");
+const demo = await readFile(join(projectRoot, "demo/items.tsv"), "utf8");
 
 const mockRequests = [];
 
@@ -145,12 +145,12 @@ try {
   // Add a row filter and run the pre-screen.
   await appPage.getByRole("button", { name: "Add filter" }).click();
   const filterCard = appPage.locator(".rule-card").first();
-  await filterCard.locator(".input--title").fill("Engineering role");
-  await filterCard.locator("select").selectOption({ label: "Title" });
+  await filterCard.locator(".input--title").fill("Audio product");
+  await filterCard.locator("select").selectOption({ label: "Category" });
   await filterCard
     .locator("textarea")
     .first()
-    .fill("Is this a software engineering role?");
+    .fill("Is this an audio product?");
   await appPage.getByRole("button", { name: "Run pre-screen" }).click();
   await appPage.getByText("Pre-screen complete.").waitFor({ timeout: 30_000 });
   assert.equal(await appPage.locator('.stat-card:has-text("Passed") strong').textContent(), "3");
@@ -159,31 +159,70 @@ try {
   // Add a target and a check, then start the page run.
   await appPage.getByRole("button", { name: "Add target" }).click();
   const targetCard = appPage.locator(".rule-card").first();
-  await targetCard.locator(".input--title").fill("Job description");
+  await targetCard.locator(".input--title").fill("Product overview");
   await targetCard
     .locator("textarea")
     .first()
-    .fill("The main job description, including responsibilities, requirements, and work location.");
+    .fill("The main product overview, including description and stock status.");
 
   await appPage.getByRole("button", { name: "Add check" }).click();
   const checkCard = appPage.locator(".rule-card").last();
-  await checkCard.locator(".input--title").fill("Fully remote");
-  await checkCard.locator("select").selectOption({ label: "Job description" });
+  await checkCard.locator(".input--title").fill("In stock");
+  await checkCard.locator("select").selectOption({ label: "Product overview" });
   await checkCard
     .locator("textarea")
     .first()
-    .fill("Is this role fully remote or location-independent?");
+    .fill("Is this item in stock?");
 
+  // Save the whole screening configuration as a preset.
+  await appPage.getByRole("button", { name: "Presets" }).first().click();
+  const presets = appPage.getByRole("dialog", { name: "Screening presets" });
+  await presets.locator('.field:has-text("Preset name") input').fill("Demo product screen");
+  await presets.getByRole("button", { name: "Save preset" }).click();
+  await presets.getByText(/Saved preset/).waitFor({ timeout: 10_000 });
+  await presets.getByLabel("Close").click();
+
+  // First run: pause on the match, then skip it manually.
   await appPage.getByRole("button", { name: /^Start screening$/ }).click();
   await appPage.getByText("Match found", { exact: true }).first().waitFor({ timeout: 60_000 });
-  await appPage.getByText("Staff Backend Engineer — Kestrel Data").first().waitFor();
+  await appPage.getByText("Drift Speaker — Northline Audio").first().waitFor();
   await appPage.screenshot({
-    path: join(tmpdir(), "job-listing-sifter-e2e-match.png"),
+    path: join(tmpdir(), "url-sifter-e2e-match.png"),
     fullPage: true,
   });
 
-  await appPage.getByRole("button", { name: /Continue screening/ }).first().click();
-  await appPage.getByText("Screening finished").first().waitFor({ timeout: 30_000 });
+  await appPage.getByRole("button", { name: /Skip match and continue/ }).click();
+  await appPage.getByText(/3 of 3 queued rows processed/).waitFor({ timeout: 30_000 });
+
+  // Second run: continue automatically on a match.
+  await appPage.getByRole("button", { name: "Configure another run" }).click();
+  await appPage
+    .locator('.field:has-text("When a page matches") select')
+    .selectOption("continue");
+  acceptNextDialog(appPage);
+  await appPage.getByRole("button", { name: /^Start new screening$/ }).click();
+  await appPage.getByText(/3 of 3 queued rows processed/).waitFor({ timeout: 60_000 });
+
+  // Third run: reuse cached link outcomes. This must make no TypeSafe calls.
+  await appPage.getByRole("button", { name: "Configure another run" }).click();
+  await appPage
+    .locator('.field:has-text("Previously screened links") select')
+    .selectOption("reuse");
+  await appPage.locator(".step-link").filter({ hasText: "Pre-screen" }).click();
+  acceptNextDialog(appPage);
+  await appPage.getByRole("button", { name: /Run pre-screen/ }).click();
+  await appPage.getByText("Pre-screen complete.").waitFor({ timeout: 30_000 });
+  assert.equal(await appPage.locator('.stat-card:has-text("Passed") strong').textContent(), "3");
+
+  const callsBeforeCachedRun = mockRequests.length;
+  await appPage.getByRole("button", { name: /Continue to page checks/ }).click();
+  await appPage.getByRole("button", { name: /^Start screening$/ }).click();
+  await appPage.getByText(/3 of 3 queued rows processed/).waitFor({ timeout: 60_000 });
+  assert.equal(
+    mockRequests.length,
+    callsBeforeCachedRun,
+    "reusing cached links must not make filter, selector, or page-check requests",
+  );
 
   await appPage.locator(".step-link").filter({ hasText: "Results" }).click();
   await appPage.getByRole("table").last().waitFor();
@@ -193,7 +232,7 @@ try {
   assert.match(resultsText, /Filtered out/);
   assert.match(resultsText, /Duplicate URL/);
   await appPage.screenshot({
-    path: join(tmpdir(), "job-listing-sifter-e2e-results.png"),
+    path: join(tmpdir(), "url-sifter-e2e-results.png"),
     fullPage: true,
   });
 
@@ -203,16 +242,21 @@ try {
   const downloadPath = await download.path();
   assert.ok(downloadPath);
   const exported = await readFile(downloadPath, "utf8");
-  assert.match(exported, /Page: Fully remote \(p\)/);
-  assert.match(exported, /Staff Backend Engineer/);
+  assert.match(exported, /Page: In stock \(p\)/);
+  assert.match(exported, /Drift Speaker/);
+  assert.match(exported, /__cache_status/);
   assert.match(exported, /matched/);
 
-  // The workspace and encrypted key survive a reload.
+  // The workspace, presets, and encrypted key survive a reload.
   await appPage.reload();
   await appPage.getByRole("heading", { name: "Results", exact: true }).waitFor({ timeout: 15_000 });
   await appPage.locator(".results-table").waitFor({ timeout: 15_000 });
   assert.match(await appPage.locator(".results-table").innerText(), /Matched/);
   await appPage.getByText("API key saved").waitFor({ timeout: 10_000 });
+  await appPage.getByRole("button", { name: "Presets" }).first().click();
+  const reloadedPresets = appPage.getByRole("dialog", { name: "Screening presets" });
+  await reloadedPresets.getByText("Demo product screen").waitFor({ timeout: 10_000 });
+  await reloadedPresets.getByLabel("Close").click();
 
   const filterCalls = mockRequests.filter((body) =>
     Object.keys(body.questions ?? {}).some((key) => key.startsWith("filter_")),
@@ -226,7 +270,7 @@ try {
 
   assert.equal(filterCalls, 4, "one filter request for each unique valid URL");
   assert.equal(selectorCalls, 2, "selector AI runs for template A and the new template C, not the cached template B");
-  assert.equal(checkCalls, 3, "one check request for each visited page");
+  assert.equal(checkCalls, 6, "three checks in the pause run and three in the automatic run");
 
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(consoleErrors, []);
@@ -259,10 +303,14 @@ function buildMockAnswers(body) {
       .map((candidate) => {
         const haystack = `${candidate.heading ?? ""} ${candidate.snippet ?? ""}`.toLowerCase();
         let score = Number(candidate.text_chars) || 0;
-        if (haystack.includes("job description")) score += 5000;
-        if (haystack.includes("northstar labs builds")) score += 10_000;
-        if (haystack.includes("meridian systems runs")) score += 10_000;
-        if (haystack.includes("this position is not remote") || haystack.includes("fully remote")) {
+        if (haystack.includes("product overview")) score += 5000;
+        if (haystack.includes("northline audio builds")) score += 10_000;
+        if (haystack.includes("meridian sound runs")) score += 10_000;
+        if (
+          haystack.includes("not in stock") ||
+          haystack.includes("out of stock") ||
+          haystack.includes("ready to ship")
+        ) {
           score += 3000;
         }
         if (String(candidate.tag).toLowerCase() === "main") score -= 8000;
@@ -303,24 +351,19 @@ function buildMockAnswers(body) {
   for (const [key, question] of Object.entries(questions)) {
     const instruction = JSON.stringify(question.instructions ?? "").toLowerCase();
     if (key.startsWith("filter_")) {
-      const title = String(body.state?.listing?.Title ?? "");
-      if (instruction.includes("software engineering")) {
-        answers[key] = { type: "noul", noul: /engineer/i.test(title) ? 0.96 : 0.03 };
+      const category = String(body.state?.row?.Category ?? "");
+      if (instruction.includes("audio product")) {
+        answers[key] = { type: "noul", noul: /audio/i.test(category) ? 0.96 : 0.03 };
       } else {
-        answers[key] = { type: "noul", noul: /engineer/i.test(title) ? 0.8 : 0.2 };
+        answers[key] = { type: "noul", noul: /audio/i.test(category) ? 0.8 : 0.2 };
       }
       continue;
     }
     if (key.startsWith("check_")) {
       const text = String(body.state?.text ?? "").toLowerCase();
-      if (
-        text.includes("not remote") ||
-        text.includes("on-site role") ||
-        text.includes("hybrid") ||
-        text.includes("not a fully remote role")
-      ) {
+      if (text.includes("not in stock") || text.includes("out of stock")) {
         answers[key] = { type: "noul", noul: 0.04 };
-      } else if (text.includes("fully remote")) {
+      } else if (text.includes("in stock") || text.includes("ready to ship")) {
         answers[key] = { type: "noul", noul: 0.96 };
       } else {
         answers[key] = { type: "noul", noul: 0.5 };
@@ -372,4 +415,10 @@ function closeServer(server) {
 
 function delay(milliseconds) {
   return new Promise((resolveValue) => setTimeout(resolveValue, milliseconds));
+}
+
+function acceptNextDialog(page) {
+  page.once("dialog", (dialog) => {
+    void dialog.accept();
+  });
 }

@@ -3,6 +3,7 @@ import { startScreening } from "../engine/screeningController";
 import { queueFromPrefilter } from "../model/status";
 import { hasPageResults, screeningIssues } from "../model/validation";
 import { useWorkspaceStore } from "../state/workspaceStore";
+import { LogicRuleEditor } from "./LogicRuleEditor";
 import { ActivityIcon, ListChecksIcon, PlayIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
 import {
   Badge,
@@ -26,6 +27,8 @@ export function ChecksStep({
     dataset,
     targets,
     checks,
+    pageRule,
+    reuseCachedLinks,
     settings,
     prefilter,
     run,
@@ -35,6 +38,8 @@ export function ChecksStep({
     addCheck,
     updateCheck,
     removeCheck,
+    updatePageRule,
+    setReuseCachedLinks,
     updateSettings,
     setActiveStep,
   } = state;
@@ -153,7 +158,7 @@ export function ChecksStep({
                 </div>
                 <Field
                   label="What should Jev find?"
-                  hint="Describe the region, not a CSS selector. Example: “the main job description, including responsibilities and requirements”."
+                  hint="Describe the region, not a CSS selector. Example: “the main product overview, including description and specifications”."
                 >
                   <textarea
                     className="textarea textarea--small"
@@ -162,7 +167,7 @@ export function ChecksStep({
                     onChange={(event) =>
                       updateTarget(target.id, { description: event.target.value })
                     }
-                    placeholder="The main job description, including responsibilities and requirements."
+                    placeholder="The main product overview, including description and specifications."
                   />
                 </Field>
               </div>
@@ -189,7 +194,10 @@ export function ChecksStep({
         <div className="card-heading">
           <div>
             <h3>Page checks</h3>
-            <p>Each check is one yes/no question. All checks for the same target run in one request.</p>
+            <p>
+              Each check is one yes/no question. Questions for the same target are bundled in one
+              request, and different targets are judged in parallel.
+            </p>
           </div>
           <Button onClick={addCheck}>
             <PlusIcon size={16} /> Add check
@@ -215,6 +223,7 @@ export function ChecksStep({
                       placeholder="Check label"
                       aria-label="Check label"
                     />
+                    <code>{check.ref}</code>
                   </div>
                   <button
                     className="icon-button"
@@ -250,7 +259,7 @@ export function ChecksStep({
                       rows={2}
                       value={check.question}
                       onChange={(event) => updateCheck(check.id, { question: event.target.value })}
-                      placeholder="Does this role mention fully remote or location-independent work?"
+                      placeholder="Is this item currently in stock?"
                     />
                   </Field>
                 </div>
@@ -271,7 +280,7 @@ export function ChecksStep({
                         onChange={(event) =>
                           updateCheck(check.id, { trueCriteria: event.target.value })
                         }
-                        placeholder="The description explicitly allows fully remote work."
+                        placeholder="The page explicitly says the item is available."
                       />
                     </Field>
                     <Field label="No means">
@@ -282,7 +291,7 @@ export function ChecksStep({
                         onChange={(event) =>
                           updateCheck(check.id, { falseCriteria: event.target.value })
                         }
-                        placeholder="The description requires on-site or hybrid attendance."
+                        placeholder="The page says the item is unavailable or discontinued."
                       />
                     </Field>
                   </div>
@@ -294,6 +303,17 @@ export function ChecksStep({
             ))}
           </div>
         )}
+
+        <LogicRuleEditor
+          title="Page pass rule"
+          description="Combine page-check answers into one pass rule. Leave it blank to require every check to pass."
+          rule={pageRule}
+          refs={checks.map((check) => ({
+            ref: check.ref,
+            label: check.label || "Untitled check",
+          }))}
+          onChange={updatePageRule}
+        />
       </Card>
 
       <Card>
@@ -349,6 +369,28 @@ export function ChecksStep({
               <option value="pass">Treat as passing</option>
             </select>
           </Field>
+          <Field label="When a page matches" hint="Pause for review or keep working through the queue.">
+            <select
+              className="select"
+              value={settings.pauseOnMatch ? "pause" : "continue"}
+              onChange={(event) =>
+                updateSettings({ pauseOnMatch: event.target.value === "pause" })
+              }
+            >
+              <option value="pause">Pause and show the matched page</option>
+              <option value="continue">Continue automatically</option>
+            </select>
+          </Field>
+          <Field label="Previously screened links" hint="Applies to the pre-screen and page visit stages.">
+            <select
+              className="select"
+              value={reuseCachedLinks ? "reuse" : "again"}
+              onChange={(event) => setReuseCachedLinks(event.target.value === "reuse")}
+            >
+              <option value="again">Screen them again</option>
+              <option value="reuse">Reuse cached outcomes</option>
+            </select>
+          </Field>
         </div>
       </Card>
 
@@ -381,7 +423,9 @@ export function ChecksStep({
           </strong>
           <span className="subtle">
             {prefilter.status === "done"
-              ? "The run stops automatically when a page passes every check."
+              ? settings.pauseOnMatch
+                ? "The run pauses when a page passes the pass rule."
+                : "The run continues automatically when a page passes the pass rule."
               : "Finish pre-screening to build the queue."}
           </span>
         </div>

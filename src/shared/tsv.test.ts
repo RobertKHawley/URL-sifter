@@ -3,11 +3,11 @@ import { parseTsv, TsvError } from "./tsv";
 
 describe("parseTsv", () => {
   it("parses a normal TSV with a header", () => {
-    const parsed = parseTsv("Title\tURL\nEngineer\thttps://example.com/jobs/1\nDesigner\thttps://example.com/jobs/2");
+    const parsed = parseTsv("Title\tURL\nAurora Headphones\thttps://example.com/pages/1\nStudio Monitor\thttps://example.com/pages/2");
     expect(parsed.columns).toEqual(["Title", "URL"]);
     expect(parsed.rows).toEqual([
-      ["Engineer", "https://example.com/jobs/1"],
-      ["Designer", "https://example.com/jobs/2"],
+      ["Aurora Headphones", "https://example.com/pages/1"],
+      ["Studio Monitor", "https://example.com/pages/2"],
     ]);
   });
 

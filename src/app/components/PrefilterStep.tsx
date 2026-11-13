@@ -1,12 +1,22 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatProbability } from "../../shared/decision";
+import { formatLogicValue } from "../../shared/logic";
 import type { WorkspaceData } from "../../shared/types";
 import { cancelPrefilter, startPrefilter } from "../engine/prefilterController";
 import { prefilterIsStale } from "../model/signatures";
 import { overallRowStatus } from "../model/status";
 import { prefilterIssues } from "../model/validation";
 import { useWorkspaceStore } from "../state/workspaceStore";
-import { FilterIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, TrashIcon } from "./icons";
+import { clearLinkCache, getLinkCacheCount } from "../storage/linkCache";
+import { LogicRuleEditor } from "./LogicRuleEditor";
+import {
+  FilterIcon,
+  PauseIcon,
+  PlayIcon,
+  PlusIcon,
+  RefreshIcon,
+  TrashIcon,
+} from "./icons";
 import {
   Badge,
   Button,
@@ -32,16 +42,27 @@ export function PrefilterStep({
     dataset,
     filters,
     prefilter,
+    prefilterRule,
+    reuseCachedLinks,
     urlColumnIndex,
     rows,
     run,
     addFilter,
     updateFilter,
     removeFilter,
+    updatePrefilterRule,
+    setReuseCachedLinks,
     setActiveStep,
     resetResults,
   } = state;
   const [showAll, setShowAll] = useState(false);
+  const [cacheCount, setCacheCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    getLinkCacheCount()
+      .then(setCacheCount)
+      .catch(() => setCacheCount(null));
+  }, [prefilter.status, run.status]);
 
   if (!dataset || urlColumnIndex === null) {
     return (
@@ -138,16 +159,31 @@ export function PrefilterStep({
                       disabled={running}
                       aria-label="Filter label"
                     />
+                    <code>{filter.ref}</code>
                   </div>
-                  <button
-                    className="icon-button"
-                    type="button"
-                    onClick={() => removeFilter(filter.id)}
-                    disabled={running}
-                    aria-label={`Remove ${filter.label}`}
-                  >
-                    <TrashIcon size={17} />
-                  </button>
+                  <div className="rule-actions">
+                    {filter.inverted ? <Badge tone="warn">yes/no flipped</Badge> : null}
+                    <Button
+                      size="sm"
+                      variant={filter.inverted ? "primary" : "ghost"}
+                      onClick={() =>
+                        updateFilter(filter.id, { inverted: !filter.inverted })
+                      }
+                      disabled={running}
+                      title="Invert this filter's yes/no result"
+                    >
+                      <RefreshIcon size={14} /> Flip yes/no
+                    </Button>
+                    <button
+                      className="icon-button"
+                      type="button"
+                      onClick={() => removeFilter(filter.id)}
+                      disabled={running}
+                      aria-label={`Remove ${filter.label}`}
+                    >
+                      <TrashIcon size={17} />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="form-grid form-grid--2">
@@ -177,7 +213,7 @@ export function PrefilterStep({
                       rows={2}
                       value={filter.question}
                       onChange={(event) => updateFilter(filter.id, { question: event.target.value })}
-                      placeholder="Does this role appear to be fully remote?"
+                      placeholder="Does this row look like a product page?"
                       disabled={running}
                     />
                   </Field>
@@ -189,6 +225,13 @@ export function PrefilterStep({
                   onChange={(next) => updateFilter(filter.id, next)}
                 />
 
+                {filter.inverted ? (
+                  <p className="subtle">
+                    Yes/no is flipped: the stored probability is <code>1 - Jev's answer</code>, and
+                    the thresholds apply to the flipped value.
+                  </p>
+                ) : null}
+
                 <Details summary="Optional criteria for the yes and no cases">
                   <div className="form-grid form-grid--2">
                     <Field label="Yes means">
@@ -199,7 +242,7 @@ export function PrefilterStep({
                         onChange={(event) =>
                           updateFilter(filter.id, { trueCriteria: event.target.value })
                         }
-                        placeholder="The location explicitly says remote, anywhere, or work from home."
+                        placeholder="The row explicitly mentions the thing you are looking for."
                         disabled={running}
                       />
                     </Field>
@@ -211,7 +254,7 @@ export function PrefilterStep({
                         onChange={(event) =>
                           updateFilter(filter.id, { falseCriteria: event.target.value })
                         }
-                        placeholder="The location names a specific office or requires on-site work."
+                        placeholder="The row clearly does not match the condition."
                         disabled={running}
                       />
                     </Field>
@@ -224,6 +267,77 @@ export function PrefilterStep({
             ))}
           </div>
         )}
+
+        <LogicRuleEditor
+          title="Pre-screen pass rule"
+          description="Combine filter answers into one pass rule for each row. Individual filters still keep their own probability and verdict."
+          rule={prefilterRule}
+          refs={filters.map((filter) => ({
+            ref: filter.ref,
+            label: filter.label || "Untitled filter",
+          }))}
+          onChange={updatePrefilterRule}
+          disabled={running}
+        />
+
+        <div className="link-cache-panel">
+          <div className="card-heading">
+            <div>
+              <h4>Previously screened links</h4>
+              <p className="subtle">
+                The extension caches whether a link was filtered out, matched, or skipped.
+              </p>
+            </div>
+            <Badge>{cacheCount === null ? "…" : `${cacheCount.toLocaleString()} cached`}</Badge>
+          </div>
+          <div className="radio-stack">
+            <label className="radio-field">
+              <input
+                type="radio"
+                name="link-cache-policy"
+                checked={!reuseCachedLinks}
+                onChange={() => setReuseCachedLinks(false)}
+                disabled={running}
+              />
+              <span>
+                <strong>Screen the link again</strong>
+                <small>
+                  Run the current pre-screen criteria and page checks again, even if the link has a
+                  cached outcome.
+                </small>
+              </span>
+            </label>
+            <label className="radio-field">
+              <input
+                type="radio"
+                name="link-cache-policy"
+                checked={reuseCachedLinks}
+                onChange={() => setReuseCachedLinks(true)}
+                disabled={running}
+              />
+              <span>
+                <strong>Reuse cached outcomes</strong>
+                <small>
+                  Previously filtered links stay filtered, and matched or skipped links are not
+                  visited again. Cached page matches are recorded without pausing.
+                </small>
+              </span>
+            </label>
+          </div>
+          <div className="button-row">
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={running || cacheCount === 0}
+              onClick={() => {
+                if (!window.confirm("Clear every cached link outcome?")) return;
+                void clearLinkCache().then(() => setCacheCount(0));
+              }}
+            >
+              <TrashIcon size={14} /> Clear link cache
+            </Button>
+          </div>
+        </div>
 
         {issues.length > 0 ? (
           <Callout tone="error" title="Fix these before running">
@@ -340,6 +454,7 @@ export function PrefilterStep({
                   <th className="row-number">#</th>
                   <th>URL</th>
                   <th>Status</th>
+                  {prefilterRule.expression.trim() ? <th>Pass rule</th> : null}
                   {filters.map((filter) => (
                     <th key={filter.id}>{filter.label}</th>
                   ))}
@@ -354,8 +469,29 @@ export function PrefilterStep({
                       <td className="row-number">{rowIndex + 1}</td>
                       <td className="url-cell">{row[urlColumnIndex] || "—"}</td>
                       <td>
-                        <StatusBadge status={status} />
+                        <span className="check-cell">
+                          <StatusBadge status={status} />
+                          {rowState?.cachedLink ? (
+                            <Badge tone="info" title="Cached link outcome">
+                              cached {rowState.cachedLink.status}
+                            </Badge>
+                          ) : null}
+                        </span>
                       </td>
+                      {prefilterRule.expression.trim() ? (
+                        <td>
+                          {rowState?.prefilter?.rule ? (
+                            <span className="check-cell">
+                              <code>{formatLogicValue(rowState.prefilter.rule)}</code>
+                              <Badge tone={rowState.prefilter.rule.passed ? "good" : "bad"}>
+                                {rowState.prefilter.rule.passed ? "pass" : "fail"}
+                              </Badge>
+                            </span>
+                          ) : (
+                            <span className="subtle">—</span>
+                          )}
+                        </td>
+                      ) : null}
                       {filters.map((filter) => {
                         const result = rowState?.prefilter?.checks[filter.id];
                         return (

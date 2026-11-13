@@ -66,10 +66,10 @@ export function DataStep() {
         <Card className="hero-card">
           <div className="hero-copy">
             <Badge tone="info">Step 1</Badge>
-            <h2>Paste the listing data</h2>
+            <h2>Paste the data to screen</h2>
             <p>
-              Copy rows from a spreadsheet or job tracker. The first row must be the header. The
-              extension will add its screening results as extra columns.
+              Copy rows from a spreadsheet, database export, or any tab-separated source. The first
+              row must be the header. The extension adds its screening results as extra columns.
             </p>
           </div>
           <div className="hero-mark">
@@ -88,7 +88,7 @@ export function DataStep() {
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               spellCheck={false}
-              placeholder={"Title\tCompany\tLocation\tURL\nFrontend Engineer\tAcme\tRemote (US)\thttps://example.com/jobs/1"}
+              placeholder={"Name\tCategory\tPrice\tURL\nAurora Desk Lamp\tLighting\t89\thttps://example.com/products/1"}
             />
           </Field>
 
@@ -146,7 +146,7 @@ export function DataStep() {
       <Card>
         <div className="card-heading">
           <div>
-            <h3>Choose the listing URL column</h3>
+            <h3>Choose the URL column</h3>
             <p>Each queued row uses this URL. Only http and https links can be visited.</p>
           </div>
           <GlobeIcon size={24} />

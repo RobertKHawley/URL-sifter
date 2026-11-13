@@ -7,14 +7,15 @@ import {
 import type { CandidateSummary, Check, Filter, TargetSpec } from "./types";
 
 const columns = ["Title", "Location", "URL"];
-const row = ["Platform Engineer", "Remote (US)", "https://example.com/jobs/1"];
+const row = ["Aurora Headphones", "Audio", "https://example.com/pages/1"];
 
 function filter(overrides: Partial<Filter>): Filter {
   return {
     id: "f1",
+    ref: "f1",
     label: "Filter",
     columnIndex: 0,
-    question: "Is this an engineering role?",
+    question: "Is this an audio product?",
     trueCriteria: "",
     falseCriteria: "",
     yesThreshold: 0.7,
@@ -27,23 +28,23 @@ describe("buildFilterQuestionPlan", () => {
   it("only includes referenced columns for column filters", () => {
     const plan = buildFilterQuestionPlan(
       [
-        filter({ id: "title", columnIndex: 0, question: "Is this an engineering role?" }),
-        filter({ id: "location", columnIndex: 1, question: "Does this location allow remote work?" }),
+        filter({ id: "title", columnIndex: 0, question: "Is this an audio product?" }),
+        filter({ id: "location", columnIndex: 1, question: "Is this in the audio category?" }),
       ],
       columns,
       row,
     );
 
     expect(plan.state).toEqual({
-      listing: {
-        Title: "Platform Engineer",
-        Location: "Remote (US)",
+      row: {
+        Title: "Aurora Headphones",
+        Location: "Audio",
       },
     });
     expect(Object.keys(plan.questions)).toEqual(["filter_0", "filter_1"]);
     expect(plan.questions.filter_0).toMatchObject({
       type: "noul",
-      instructions: { question: "Is this an engineering role?", field: "Title" },
+      instructions: { question: "Is this an audio product?", field: "Title" },
     });
     expect(plan.keyToFilter.filter_1.id).toBe("location");
   });
@@ -55,10 +56,10 @@ describe("buildFilterQuestionPlan", () => {
       row,
     );
     expect(plan.state).toEqual({
-      listing: {
-        Title: "Platform Engineer",
-        Location: "Remote (US)",
-        URL: "https://example.com/jobs/1",
+      row: {
+        Title: "Aurora Headphones",
+        Location: "Audio",
+        URL: "https://example.com/pages/1",
       },
     });
   });
@@ -70,16 +71,16 @@ describe("buildFilterQuestionPlan", () => {
     const withCriteria = buildFilterQuestionPlan(
       [
         filter({
-          trueCriteria: "Explicitly remote",
-          falseCriteria: "Requires an office",
+          trueCriteria: "Explicitly available",
+          falseCriteria: "Currently unavailable",
         }),
       ],
       columns,
       row,
     );
     expect((withCriteria.questions.filter_0 as { criteria?: unknown }).criteria).toEqual({
-      true: "Explicitly remote",
-      false: "Requires an office",
+      true: "Explicitly available",
+      false: "Currently unavailable",
     });
   });
 });
@@ -88,29 +89,30 @@ describe("buildCheckQuestionPlan", () => {
   it("puts the target and text into state", () => {
     const check: Check = {
       id: "c1",
-      label: "Remote",
+      ref: "c1",
+      label: "Stock",
       targetId: "t1",
-      question: "Is this fully remote?",
-      trueCriteria: "Remote is explicit",
-      falseCriteria: "On-site is explicit",
+      question: "Is this item in stock?",
+      trueCriteria: "Availability is explicit",
+      falseCriteria: "Unavailable is explicit",
       yesThreshold: 0.7,
       noThreshold: 0.3,
     };
     const plan = buildCheckQuestionPlan(
       [check],
-      { name: "Job description", description: "The main description" },
-      { title: "Platform Engineer", url: "https://example.com/jobs/1" },
-      "This role is fully remote.",
+      { name: "Product overview", description: "The main description" },
+      { title: "Aurora Headphones", url: "https://example.com/pages/1" },
+      "This item is in stock.",
     );
     expect(plan.state).toEqual({
-      page: { title: "Platform Engineer", url: "https://example.com/jobs/1" },
-      target: { name: "Job description", description: "The main description" },
-      text: "This role is fully remote.",
+      page: { title: "Aurora Headphones", url: "https://example.com/pages/1" },
+      target: { name: "Product overview", description: "The main description" },
+      text: "This item is in stock.",
     });
     expect(plan.questions.check_0).toMatchObject({
       type: "noul",
-      instructions: "Is this fully remote?",
-      criteria: { true: "Remote is explicit", false: "On-site is explicit" },
+      instructions: "Is this item in stock?",
+      criteria: { true: "Availability is explicit", false: "Unavailable is explicit" },
     });
     expect(plan.keyToCheck.check_0.id).toBe("c1");
   });
@@ -119,8 +121,8 @@ describe("buildCheckQuestionPlan", () => {
 describe("buildSelectorQuestionPlan", () => {
   it("creates a choice and companion existence question per target", () => {
     const targets: TargetSpec[] = [
-      { id: "t1", name: "Job description", description: "The main role description." },
-      { id: "t2", name: "Salary", description: "The compensation range." },
+      { id: "t1", name: "Product overview", description: "The main product description." },
+      { id: "t2", name: "Price", description: "The listed price." },
     ];
     const candidates: CandidateSummary[] = [
       {
@@ -148,8 +150,8 @@ describe("buildSelectorQuestionPlan", () => {
     ];
 
     const plan = buildSelectorQuestionPlan(targets, candidates, {
-      title: "Platform Engineer",
-      url: "https://example.com/jobs/1",
+      title: "Aurora Headphones",
+      url: "https://example.com/pages/1",
     });
 
     expect(plan.choiceKeys).toEqual({
@@ -166,7 +168,7 @@ describe("buildSelectorQuestionPlan", () => {
     });
     expect(plan.questions.target_0_exists).toMatchObject({ type: "noul" });
     expect(plan.state).toMatchObject({
-      page: { title: "Platform Engineer", url: "https://example.com/jobs/1" },
+      page: { title: "Aurora Headphones", url: "https://example.com/pages/1" },
       candidates: {
         c01: { heading: "About the role", text_chars: 1200, snippet_end: "Ship things." },
         c02: { heading: "Salary", text_chars: 30, snippet_end: "" },

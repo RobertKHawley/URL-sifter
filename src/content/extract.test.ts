@@ -67,38 +67,38 @@ function loadPage(fileName: string): LoadedPage {
 
 describe("page extraction", () => {
   it("finds candidate regions and extracts a target's text", () => {
-    const page = loadPage("job-a.html");
+    const page = loadPage("item-a.html");
     try {
       const prepared = preparePage();
-      expect(prepared.title).toContain("Senior Frontend Engineer");
+      expect(prepared.title).toContain("Aurora Headphones");
       expect(prepared.candidates.length).toBeGreaterThan(2);
-      expect(prepared.candidates.some((candidate) => candidate.heading.includes("Job description"))).toBe(
+      expect(prepared.candidates.some((candidate) => candidate.heading.includes("Product overview"))).toBe(
         true,
       );
 
       const description = prepared.candidates.find(
-        (candidate) => candidate.heading.includes("Job description") && candidate.textChars > 500,
+        (candidate) => candidate.heading.includes("Product overview") && candidate.textChars > 500,
       );
       expect(description).toBeDefined();
       const extraction = extractSelectors([description!.selector], 24_000)[0];
       expect(extraction.error).toBeUndefined();
-      expect(extraction.text).toContain("Northstar Labs builds the planning surface");
-      expect(extraction.text).toContain("This position is not remote");
+      expect(extraction.text).toContain("Northline Audio builds calm, durable audio gear");
+      expect(extraction.text).toContain("This item is not in stock");
     } finally {
       page.close();
     }
   });
 
   it("uses the same fingerprint for the same template and a different one for a new template", () => {
-    const pageA = loadPage("job-a.html");
+    const pageA = loadPage("item-a.html");
     const preparedA = preparePage();
     pageA.close();
 
-    const pageB = loadPage("job-b.html");
+    const pageB = loadPage("item-b.html");
     const preparedB = preparePage();
     pageB.close();
 
-    const pageC = loadPage("job-c.html");
+    const pageC = loadPage("item-c.html");
     const preparedC = preparePage();
     pageC.close();
 
@@ -107,11 +107,11 @@ describe("page extraction", () => {
   });
 
   it("extracts full page text and can truncate it", () => {
-    const page = loadPage("job-a.html");
+    const page = loadPage("item-a.html");
     try {
       const all = extractAll(100_000);
       expect(all.text).toContain("We use cookies");
-      expect(all.text).toContain("equal-opportunity employer");
+      expect(all.text).toContain("fictional company");
 
       const truncated = extractAll(1000);
       expect(truncated.truncated).toBe(true);
@@ -123,7 +123,7 @@ describe("page extraction", () => {
   });
 
   it("reports a missing selector instead of throwing", () => {
-    const page = loadPage("job-a.html");
+    const page = loadPage("item-a.html");
     try {
       const [result] = extractSelectors([".missing-target"], 24_000);
       expect(result.error).toContain("did not match");

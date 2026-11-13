@@ -41,12 +41,35 @@ describe("decision helpers", () => {
   it("builds full check results", () => {
     expect(evaluateProbability(0.82, { yesThreshold: 0.7, noThreshold: 0.3 })).toEqual({
       probability: 0.82,
+      rawProbability: undefined,
       verdict: "yes",
       outcome: "pass",
     });
     expect(evaluateProbability(0.5, { yesThreshold: 0.7, noThreshold: 0.3 }).outcome).toBe(
       "uncertain",
     );
+  });
+
+  it("flips the effective probability and verdict when a filter is inverted", () => {
+    expect(
+      evaluateProbability(0.1, {
+        yesThreshold: 0.7,
+        noThreshold: 0.3,
+        inverted: true,
+      }),
+    ).toEqual({
+      probability: 0.9,
+      rawProbability: 0.1,
+      verdict: "yes",
+      outcome: "pass",
+    });
+    expect(
+      evaluateProbability(0.9, {
+        yesThreshold: 0.7,
+        noThreshold: 0.3,
+        inverted: true,
+      }).outcome,
+    ).toBe("fail");
   });
 
   it("formats probabilities", () => {

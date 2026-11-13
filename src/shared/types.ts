@@ -14,10 +14,24 @@ export interface Settings {
   settleMs: number;
   maxTextChars: number;
   onUncertain: UncertainPolicy;
+  pauseOnMatch: boolean;
+}
+
+export interface LogicRule {
+  expression: string;
+  scoreThreshold: number;
+}
+
+export interface LogicEvaluation {
+  kind: "boolean" | "score";
+  value: number | boolean;
+  passed: boolean;
+  threshold?: number;
 }
 
 export interface Filter {
   id: string;
+  ref: string;
   label: string;
   columnIndex: number;
   question: string;
@@ -25,6 +39,7 @@ export interface Filter {
   falseCriteria: string;
   yesThreshold: number;
   noThreshold: number;
+  inverted?: boolean;
 }
 
 export interface TargetSpec {
@@ -35,6 +50,7 @@ export interface TargetSpec {
 
 export interface Check {
   id: string;
+  ref: string;
   label: string;
   targetId: string;
   question: string;
@@ -49,9 +65,50 @@ export type CheckOutcome = "pass" | "fail" | "uncertain" | "error" | "not_run";
 
 export interface CheckResult {
   probability?: number;
+  rawProbability?: number;
   verdict?: Verdict;
   outcome: CheckOutcome;
   error?: string;
+}
+
+export type LinkStatus = "matched" | "skipped" | "filtered";
+
+export interface LinkCacheEntry {
+  key: string;
+  url: string;
+  status: LinkStatus;
+  title?: string;
+  checkedAt: number;
+  manualSkip?: boolean;
+}
+
+export interface CachedLinkReuse {
+  status: LinkStatus;
+  cachedAt: number;
+}
+
+export interface ScreeningPreset {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  config: PresetConfig;
+}
+
+export interface PresetConfig {
+  urlColumnIndex: number | null;
+  urlColumnName: string | null;
+  dedupeUrls: boolean;
+  filters: Filter[];
+  targets: TargetSpec[];
+  checks: Check[];
+  settings: Pick<
+    Settings,
+    "delayMs" | "settleMs" | "maxTextChars" | "onUncertain" | "pauseOnMatch"
+  >;
+  prefilterRule: LogicRule;
+  pageRule: LogicRule;
+  reuseCachedLinks: boolean;
 }
 
 export type PrefilterStatus =
@@ -66,7 +123,10 @@ export type PrefilterStatus =
 export interface PrefilterResult {
   status: PrefilterStatus;
   checks: Record<string, CheckResult>;
+  rule?: LogicEvaluation;
+  cached?: LinkStatus;
   error?: string;
+  note?: string;
 }
 
 export type PageStatus =
@@ -99,7 +159,10 @@ export interface PageResult {
   pageTitle?: string;
   checks: Record<string, CheckResult>;
   extractions: Record<string, TargetExtraction>;
+  rule?: LogicEvaluation;
   previews?: Record<string, string>;
+  cached?: boolean;
+  manualSkip?: boolean;
   note?: string;
   error?: string;
   startedAt?: number;
@@ -109,6 +172,7 @@ export interface PageResult {
 export interface RowState {
   prefilter?: PrefilterResult;
   page?: PageResult;
+  cachedLink?: CachedLinkReuse;
 }
 
 export interface OperationProgress {
@@ -152,6 +216,9 @@ export interface WorkspaceData {
   filters: Filter[];
   targets: TargetSpec[];
   checks: Check[];
+  prefilterRule: LogicRule;
+  pageRule: LogicRule;
+  reuseCachedLinks: boolean;
   settings: Settings;
   rows: RowState[];
   prefilter: OperationProgress;
@@ -168,6 +235,9 @@ export interface PersistedWorkspace {
   filters: Filter[];
   targets: TargetSpec[];
   checks: Check[];
+  prefilterRule?: LogicRule;
+  pageRule?: LogicRule;
+  reuseCachedLinks?: boolean;
   settings: Settings;
   rows: Array<Omit<RowState, never>>;
   prefilter: OperationProgress;

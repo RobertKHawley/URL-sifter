@@ -1,6 +1,6 @@
 import type { Settings } from "./types";
 
-export const APP_NAME = "Job Listing Sifter";
+export const APP_NAME = "URL Sifter";
 
 export const DEFAULT_SETTINGS: Settings = {
   baseUrl: "https://api.typesafe.ai",
@@ -9,10 +9,12 @@ export const DEFAULT_SETTINGS: Settings = {
   settleMs: 1000,
   maxTextChars: 24000,
   onUncertain: "skip",
+  pauseOnMatch: true,
 };
 
 export const DEFAULT_YES_THRESHOLD = 0.7;
 export const DEFAULT_NO_THRESHOLD = 0.3;
+export const DEFAULT_SCORE_THRESHOLD = 1;
 
 export const EXISTS_YES_THRESHOLD = 0.7;
 export const EXISTS_NO_THRESHOLD = 0.3;
@@ -33,12 +35,14 @@ export const CONTENT_READY_TIMEOUT_MS = 12_000;
 export const JEV_TIMEOUT_MS = 90_000;
 export const JEV_MAX_RETRIES = 3;
 
-export const API_KEY_STORAGE_KEY = "jls.apiKey.v1";
-export const SELECTOR_CACHE_KEY = "jls.selectorCache.v1";
-export const DB_NAME = "job-listing-sifter";
-export const DB_VERSION = 1;
+export const API_KEY_STORAGE_KEY = "urlSifter.apiKey.v1";
+export const SELECTOR_CACHE_KEY = "urlSifter.selectorCache.v1";
+export const DB_NAME = "url-sifter";
+export const DB_VERSION = 2;
 export const WORKSPACE_STORE = "workspace";
 export const CRYPTO_KEY_STORE = "cryptoKeys";
+export const LINK_CACHE_STORE = "linkCache";
+export const PRESET_STORE = "presets";
 export const WORKSPACE_RECORD_KEY = "current";
 export const API_CRYPTO_KEY_ID = "typesafe-api-key";
 

@@ -1,4 +1,5 @@
 import { formatProbability, verdictLabel } from "../../shared/decision";
+import { formatLogicValue } from "../../shared/logic";
 import type { WorkspaceData } from "../../shared/types";
 import { overallRowStatus, rowUrl } from "../model/status";
 import { prefilterSignature, runSignature } from "../model/signatures";
@@ -25,6 +26,47 @@ export function buildExportTable(data: WorkspaceData): ExportTable {
     { header: "__page_status", value: (index) => data.rows[index]?.page?.status ?? "" },
     { header: "__visited_url", value: (index) => data.rows[index]?.page?.visitedUrl ?? "" },
     { header: "__page_title", value: (index) => data.rows[index]?.page?.pageTitle ?? "" },
+    {
+      header: "__cache_status",
+      value: (index) =>
+        data.rows[index]?.cachedLink?.status ??
+        (data.rows[index]?.page?.cached ? "reused" : ""),
+    },
+    {
+      header: "__cache_checked_at",
+      value: (index) => {
+        const checkedAt = data.rows[index]?.cachedLink?.cachedAt;
+        return checkedAt === undefined ? "" : new Date(checkedAt).toISOString();
+      },
+    },
+    {
+      header: "__prefilter_rule",
+      value: (index) => {
+        const rule = data.rows[index]?.prefilter?.rule;
+        return rule ? formatLogicValue(rule) : "";
+      },
+    },
+    {
+      header: "__prefilter_rule_pass",
+      value: (index) => {
+        const rule = data.rows[index]?.prefilter?.rule;
+        return rule ? String(rule.passed) : "";
+      },
+    },
+    {
+      header: "__page_rule",
+      value: (index) => {
+        const rule = data.rows[index]?.page?.rule;
+        return rule ? formatLogicValue(rule) : "";
+      },
+    },
+    {
+      header: "__page_rule_pass",
+      value: (index) => {
+        const rule = data.rows[index]?.page?.rule;
+        return rule ? String(rule.passed) : "";
+      },
+    },
     {
       header: "__note",
       value: (index) =>
@@ -99,12 +141,15 @@ export function buildJsonExport(data: WorkspaceData): string {
   const columns = data.dataset?.columns ?? [];
   return JSON.stringify(
     {
-      app: "job-listing-sifter",
-      version: 1,
+      app: "url-sifter",
+      version: 2,
       exportedAt: new Date().toISOString(),
       prefilterSignature: data.dataset ? prefilterSignature(data) : null,
       runSignature: data.dataset ? runSignature(data) : null,
       columns,
+      prefilterRule: data.prefilterRule,
+      pageRule: data.pageRule,
+      reuseCachedLinks: data.reuseCachedLinks,
       rows:
         data.dataset?.rows.map((cells, index) => ({
           row: index + 1,

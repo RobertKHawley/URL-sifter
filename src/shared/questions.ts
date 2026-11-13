@@ -52,7 +52,7 @@ export function buildFilterQuestionPlan(
   });
 
   return {
-    state: { listing: filterState },
+    state: { row: filterState },
     questions,
     keyToFilter,
   };

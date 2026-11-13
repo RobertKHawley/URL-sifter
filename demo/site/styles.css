@@ -93,18 +93,18 @@ a {
   padding: 32px 24px 60px;
 }
 
-.job-hero,
-.job-description-card,
-.benefits-card,
-.apply-box,
-.company-card {
+.product-hero,
+.product-overview-card,
+.details-card,
+.buy-box,
+.brand-card {
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 16px;
   box-shadow: 0 14px 30px -28px rgba(13, 27, 42, 0.4);
 }
 
-.job-hero {
+.product-hero {
   grid-column: 1 / -1;
   padding: 26px 28px;
 }
@@ -118,20 +118,20 @@ a {
   font-weight: 800;
 }
 
-.job-hero h1 {
+.product-hero h1 {
   margin: 0;
   font-size: clamp(26px, 4vw, 38px);
   letter-spacing: -0.035em;
 }
 
-.job-meta {
+.product-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 14px;
 }
 
-.job-meta span {
+.product-meta span {
   border: 1px solid var(--line);
   border-radius: 99px;
   padding: 4px 10px;
@@ -139,33 +139,33 @@ a {
   font-size: 12.5px;
 }
 
-.job-description-card,
-.benefits-card {
+.product-overview-card,
+.details-card {
   padding: 26px 28px;
 }
 
-.job-description-card h2,
-.benefits-card h2 {
+.product-overview-card h2,
+.details-card h2 {
   margin: 0 0 12px;
   font-size: 21px;
   letter-spacing: -0.02em;
 }
 
-.job-description-card h3,
-.benefits-card h3 {
+.product-overview-card h3,
+.details-card h3 {
   margin: 22px 0 8px;
   font-size: 15px;
 }
 
-.job-description-card p,
-.benefits-card p {
+.product-overview-card p,
+.details-card p {
   color: #344150;
   line-height: 1.65;
   font-size: 14.5px;
 }
 
-.job-description-card ul,
-.benefits-card ul {
+.product-overview-card ul,
+.details-card ul {
   margin: 8px 0 0;
   padding-left: 20px;
   color: #344150;
@@ -173,7 +173,7 @@ a {
   font-size: 14.5px;
 }
 
-.location-callout {
+.stock-callout {
   margin-top: 22px;
   border-left: 4px solid var(--accent);
   background: #effcfa;
@@ -183,23 +183,23 @@ a {
   font-size: 13.5px;
 }
 
-.apply-box {
+.buy-box {
   align-self: start;
   padding: 20px;
 }
 
-.apply-box h3 {
+.buy-box h3 {
   margin: 0 0 8px;
   font-size: 16px;
 }
 
-.apply-box p {
+.buy-box p {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.5;
 }
 
-.apply-box button {
+.buy-box button {
   width: 100%;
   border: 0;
   border-radius: 9px;
@@ -210,16 +210,16 @@ a {
   margin-top: 8px;
 }
 
-.company-card {
+.brand-card {
   padding: 18px 20px;
 }
 
-.company-card h3 {
+.brand-card h3 {
   margin: 0 0 6px;
   font-size: 15px;
 }
 
-.company-card p {
+.brand-card p {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
@@ -235,68 +235,68 @@ a {
   margin: 0 auto;
 }
 
-/* Alternate page structure used by job C. */
-.posting {
+/* Alternate page structure used by item C. */
+.product-page {
   max-width: 900px;
   margin: 0 auto;
   padding: 34px 24px 60px;
 }
 
-.posting-header {
+.product-header {
   border-left: 6px solid #0f766e;
   padding-left: 18px;
   margin-bottom: 24px;
 }
 
-.posting-header h1 {
+.product-header h1 {
   margin: 0;
   font-size: 34px;
   letter-spacing: -0.03em;
 }
 
-.posting-header p {
+.product-header p {
   color: var(--muted);
   margin: 8px 0 0;
 }
 
-.role-body {
+.overview-body {
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 24px;
 }
 
-.role-body h2 {
+.overview-body h2 {
   margin: 0 0 10px;
   font-size: 20px;
 }
 
-.role-body p,
-.role-body li {
+.overview-body p,
+.overview-body li {
   color: #344150;
   line-height: 1.65;
   font-size: 14.5px;
 }
 
-.role-body ul {
+.overview-body ul {
   padding-left: 20px;
 }
 
-.posting-sidebar {
+.product-sidebar {
   margin-top: 18px;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 14px;
 }
 
-.posting-fact {
+.product-fact {
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 14px;
 }
 
-.posting-fact strong {
+.product-fact strong {
   display: block;
   font-size: 12px;
   color: var(--muted);
@@ -304,7 +304,7 @@ a {
   letter-spacing: 0.08em;
 }
 
-.posting-fact span {
+.product-fact span {
   display: block;
   margin-top: 4px;
   font-size: 14px;
@@ -315,7 +315,7 @@ a {
     grid-template-columns: 1fr;
   }
 
-  .apply-box {
+  .buy-box {
     order: 3;
   }
 

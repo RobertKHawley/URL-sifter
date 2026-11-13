@@ -9,6 +9,7 @@ import { ActivityLog } from "./components/ActivityLog";
 import { ChecksStep } from "./components/ChecksStep";
 import { DataStep } from "./components/DataStep";
 import { PrefilterStep } from "./components/PrefilterStep";
+import { PresetsDialog } from "./components/PresetsDialog";
 import { ResultsStep } from "./components/ResultsStep";
 import { ScreenStep } from "./components/ScreenStep";
 import { SettingsDialog } from "./components/SettingsDialog";
@@ -31,8 +32,8 @@ import { prefilterIsStale } from "./model/signatures";
 const STEP_META: Record<StepId, { label: string; short: string; icon: ReactNode }> = {
   data: { label: "Data", short: "Paste TSV and choose URLs", icon: <DatabaseIcon size={18} /> },
   prefilter: { label: "Pre-screen", short: "Filter rows with Jev", icon: <FilterIcon size={18} /> },
-  checks: { label: "Page checks", short: "Targets and yes/no checks", icon: <ListChecksIcon size={18} /> },
-  screen: { label: "Screen", short: "Visit links and stop on a match", icon: <PlayIcon size={18} /> },
+  checks: { label: "Page checks", short: "Targets, checks, and pass rules", icon: <ListChecksIcon size={18} /> },
+  screen: { label: "Screen", short: "Visit links and apply your rules", icon: <PlayIcon size={18} /> },
   results: { label: "Results", short: "Export the augmented data", icon: <ChartIcon size={18} /> },
 };
 
@@ -52,6 +53,7 @@ export default function App() {
   const setActiveStep = useWorkspaceStore((state) => state.setActiveStep);
   const [hasApiKey, setHasApiKey] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [presetsOpen, setPresetsOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
@@ -142,7 +144,7 @@ export default function App() {
         <div className="boot-mark">
           <SpinnerIcon size={28} />
         </div>
-        <h1>Opening Job Listing Sifter</h1>
+        <h1>Opening URL Sifter</h1>
         <p>Restoring the local workspace…</p>
       </div>
     );
@@ -193,7 +195,7 @@ export default function App() {
             <ShieldIcon size={24} />
           </div>
           <div>
-            <strong>Job Listing Sifter</strong>
+            <strong>URL Sifter</strong>
             <span>TypeSafe Jev + your rules</span>
           </div>
         </div>
@@ -231,6 +233,9 @@ export default function App() {
               <span>{hasApiKey ? "Encrypted locally" : "Open settings to add one"}</span>
             </div>
           </div>
+          <button type="button" className="sidebar-action" onClick={() => setPresetsOpen(true)}>
+            <DatabaseIcon size={17} /> Presets
+          </button>
           <button type="button" className="sidebar-action" onClick={() => setSettingsOpen(true)}>
             <SettingsIcon size={17} /> Settings
           </button>
@@ -262,6 +267,9 @@ export default function App() {
               ) : null}
               <Button variant="ghost" onClick={() => setLogOpen(true)}>
                 <ActivityIcon size={16} /> Activity
+              </Button>
+              <Button variant="ghost" onClick={() => setPresetsOpen(true)}>
+                <DatabaseIcon size={16} /> Presets
               </Button>
               <Button variant="ghost" onClick={() => setSettingsOpen(true)}>
                 <SettingsIcon size={16} /> Settings
@@ -325,6 +333,12 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         hasApiKey={hasApiKey}
         onApiKeyChange={setHasApiKey}
+      />
+
+      <PresetsDialog
+        open={presetsOpen}
+        onClose={() => setPresetsOpen(false)}
+        hasResults={rows.some((row) => row.prefilter || row.page)}
       />
 
       <Modal

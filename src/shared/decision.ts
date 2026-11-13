@@ -35,12 +35,14 @@ export function thresholdError(yesThreshold: number, noThreshold: number): strin
 }
 
 export function evaluateProbability(
-  probability: number,
-  check: { yesThreshold: number; noThreshold: number },
+  rawProbability: number,
+  check: { yesThreshold: number; noThreshold: number; inverted?: boolean },
 ): CheckResult {
+  const probability = check.inverted ? 1 - rawProbability : rawProbability;
   const verdict = verdictFor(probability, check.yesThreshold, check.noThreshold);
   return {
     probability,
+    rawProbability: check.inverted ? rawProbability : undefined,
     verdict,
     outcome: verdict === "yes" ? "pass" : verdict === "no" ? "fail" : "uncertain",
   };

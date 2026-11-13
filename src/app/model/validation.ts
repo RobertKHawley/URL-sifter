@@ -1,4 +1,5 @@
 import { thresholdError } from "../../shared/decision";
+import { validateLogicRule } from "../../shared/logic";
 import type { WorkspaceData } from "../../shared/types";
 import { queueFromPrefilter } from "./status";
 import { prefilterIsStale } from "./signatures";
@@ -21,6 +22,7 @@ export function dataIssues(data: WorkspaceData): string[] {
 export function filterIssues(data: WorkspaceData): string[] {
   const issues: string[] = [];
   const labels = new Set<string>();
+  const refs = new Set<string>();
   const columns = data.dataset?.columns ?? [];
   if (data.filters.length > 20) issues.push("Use at most 20 row filters per run.");
 
@@ -32,6 +34,12 @@ export function filterIssues(data: WorkspaceData): string[] {
       issues.push(`Filter label “${filter.label}” is used more than once.`);
     }
     labels.add(normalizedLabel);
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(filter.ref)) {
+      issues.push(`${prefix} has an invalid logic reference.`);
+    } else if (refs.has(filter.ref)) {
+      issues.push(`Filter reference “${filter.ref}” is used more than once.`);
+    }
+    refs.add(filter.ref);
     if (!filter.question.trim()) issues.push(`${prefix} needs a yes/no question.`);
     if (
       filter.columnIndex < -1 ||
@@ -76,6 +84,7 @@ export function checkIssues(data: WorkspaceData): string[] {
   if (data.checks.length === 0) issues.push("Add at least one page check.");
   if (data.checks.length > 20) issues.push("Use at most 20 page checks per run.");
   const labels = new Set<string>();
+  const refs = new Set<string>();
   const targetIds = new Set(["page", ...data.targets.map((target) => target.id)]);
 
   for (const check of data.checks) {
@@ -86,6 +95,12 @@ export function checkIssues(data: WorkspaceData): string[] {
       issues.push(`Check label “${check.label}” is used more than once.`);
     }
     labels.add(normalizedLabel);
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(check.ref)) {
+      issues.push(`${prefix} has an invalid logic reference.`);
+    } else if (refs.has(check.ref)) {
+      issues.push(`Check reference “${check.ref}” is used more than once.`);
+    }
+    refs.add(check.ref);
     if (!check.question.trim()) issues.push(`${prefix} needs a yes/no question.`);
     if (!targetIds.has(check.targetId)) {
       issues.push(`${prefix} points at a target that no longer exists.`);
@@ -96,6 +111,23 @@ export function checkIssues(data: WorkspaceData): string[] {
       issues.push(`${prefix} needs both a true criterion and a false criterion, or neither.`);
     }
   }
+  return issues;
+}
+
+export function logicIssues(data: WorkspaceData): string[] {
+  const issues: string[] = [];
+  const filterRuleError = validateLogicRule(
+    data.prefilterRule,
+    data.filters.map((filter) => filter.ref),
+    "pre-screen pass rule",
+  );
+  if (filterRuleError) issues.push(filterRuleError);
+  const pageRuleError = validateLogicRule(
+    data.pageRule,
+    data.checks.map((check) => check.ref),
+    "page pass rule",
+  );
+  if (pageRuleError) issues.push(pageRuleError);
   return issues;
 }
 
@@ -128,7 +160,12 @@ export function settingsIssues(data: WorkspaceData): string[] {
 }
 
 export function prefilterIssues(data: WorkspaceData): string[] {
-  return [...dataIssues(data), ...filterIssues(data), ...settingsIssues(data)];
+  return [
+    ...dataIssues(data),
+    ...filterIssues(data),
+    ...logicIssues(data),
+    ...settingsIssues(data),
+  ];
 }
 
 export function screeningIssues(data: WorkspaceData, hasApiKey: boolean): string[] {
@@ -137,6 +174,7 @@ export function screeningIssues(data: WorkspaceData, hasApiKey: boolean): string
     ...filterIssues(data),
     ...targetIssues(data),
     ...checkIssues(data),
+    ...logicIssues(data),
     ...settingsIssues(data),
   ];
 

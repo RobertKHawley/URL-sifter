@@ -31,7 +31,7 @@ describe("normalizeBaseUrl", () => {
 describe("JevClient", () => {
   it("sends an authenticated request and parses a Noul answer", async () => {
     const mockFetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
-      successResponse({ is_remote: { type: "noul", noul: 0.87 } }),
+      successResponse({ in_stock: { type: "noul", noul: 0.87 } }),
     );
     const client = new JevClient({
       apiKey: "secret-key",
@@ -41,11 +41,11 @@ describe("JevClient", () => {
     });
 
     const result = await client.ask(
-      { listing: { Title: "Engineer" } },
-      { is_remote: { type: "noul", instructions: "Is this remote?" } },
+      { row: { Name: "Aurora Headphones" } },
+      { in_stock: { type: "noul", instructions: "Is this item in stock?" } },
     );
 
-    expect(result.response.answers.is_remote).toEqual({ type: "noul", noul: 0.87 });
+    expect(result.response.answers.in_stock).toEqual({ type: "noul", noul: 0.87 });
     expect(mockFetch).toHaveBeenCalledTimes(1);
     const [url, init] = mockFetch.mock.calls[0];
     expect(url).toBe("https://api.typesafe.ai/v1/systemone");
@@ -54,8 +54,8 @@ describe("JevClient", () => {
     const body = JSON.parse(String(init?.body));
     expect(body).toMatchObject({
       model: "jev-latest",
-      state: { listing: { Title: "Engineer" } },
-      questions: { is_remote: { type: "noul", instructions: "Is this remote?" } },
+      state: { row: { Name: "Aurora Headphones" } },
+      questions: { in_stock: { type: "noul", instructions: "Is this item in stock?" } },
     });
   });
 

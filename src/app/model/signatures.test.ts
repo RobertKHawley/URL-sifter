@@ -10,19 +10,20 @@ import {
 
 function makeWorkspace(): WorkspaceData {
   return {
-    sourceText: "Title\tURL\nEngineer\thttps://example.com/jobs/1",
+    sourceText: "Title\tURL\nAurora Headphones\thttps://example.com/pages/1",
     dataset: {
       columns: ["Title", "URL"],
-      rows: [["Engineer", "https://example.com/jobs/1"]],
+      rows: [["Aurora Headphones", "https://example.com/pages/1"]],
     },
     urlColumnIndex: 1,
     dedupeUrls: true,
     filters: [
       {
         id: "f1",
-        label: "Engineering",
+        ref: "f1",
+        label: "Audio",
         columnIndex: 0,
-        question: "Is this an engineering role?",
+        question: "Is this an audio product?",
         trueCriteria: "",
         falseCriteria: "",
         yesThreshold: 0.7,
@@ -32,22 +33,26 @@ function makeWorkspace(): WorkspaceData {
     targets: [
       {
         id: "t1",
-        name: "Job description",
-        description: "The main job description.",
+        name: "Product overview",
+        description: "The main product overview.",
       },
     ],
     checks: [
       {
         id: "c1",
-        label: "Remote",
+        ref: "c1",
+        label: "In stock",
         targetId: "t1",
-        question: "Is this fully remote?",
+        question: "Is this item in stock?",
         trueCriteria: "",
         falseCriteria: "",
         yesThreshold: 0.7,
         noThreshold: 0.3,
       },
     ],
+    prefilterRule: { expression: "", scoreThreshold: 1 },
+    pageRule: { expression: "", scoreThreshold: 1 },
+    reuseCachedLinks: false,
     settings: { ...DEFAULT_SETTINGS },
     rows: [{}],
     prefilter: { status: "idle", completed: 0, total: 0 },
@@ -60,19 +65,39 @@ describe("configuration signatures", () => {
   it("changes the prefilter signature when a filter changes", () => {
     const base = makeWorkspace();
     const changed = makeWorkspace();
-    changed.filters[0].question = "Is this a senior engineering role?";
+    changed.filters[0].question = "Is this a lighting product?";
     expect(prefilterSignature(changed)).not.toBe(prefilterSignature(base));
   });
 
   it("changes the run signature when page checks or targets change", () => {
     const base = makeWorkspace();
     const changedCheck = makeWorkspace();
-    changedCheck.checks[0].question = "Does this mention remote work?";
+    changedCheck.checks[0].question = "Does this mention stock?";
     expect(runSignature(changedCheck)).not.toBe(runSignature(base));
 
     const changedTarget = makeWorkspace();
     changedTarget.targets[0].description = "Responsibilities only.";
     expect(runSignature(changedTarget)).not.toBe(runSignature(base));
+  });
+
+  it("invalidates results when inversion, pass rules, or cache policy change", () => {
+    const base = makeWorkspace();
+    const inverted = makeWorkspace();
+    inverted.filters[0].inverted = true;
+    expect(prefilterSignature(inverted)).not.toBe(prefilterSignature(base));
+
+    const changedFilterRule = makeWorkspace();
+    changedFilterRule.prefilterRule.expression = "f1 > 0.8";
+    expect(prefilterSignature(changedFilterRule)).not.toBe(prefilterSignature(base));
+
+    const changedPageRule = makeWorkspace();
+    changedPageRule.pageRule.expression = "c1 > 0.8";
+    expect(runSignature(changedPageRule)).not.toBe(runSignature(base));
+
+    const reuse = makeWorkspace();
+    reuse.reuseCachedLinks = true;
+    expect(prefilterSignature(reuse)).not.toBe(prefilterSignature(base));
+    expect(runSignature(reuse)).not.toBe(runSignature(base));
   });
 
   it("ignores timing-only changes for result freshness", () => {

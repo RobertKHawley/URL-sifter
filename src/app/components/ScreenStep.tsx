@@ -4,9 +4,11 @@ import {
   continueScreening,
   pauseScreening,
   retryCurrentPage,
+  skipPageManually,
   startScreening,
   stopScreening,
 } from "../engine/screeningController";
+import { formatLogicValue } from "../../shared/logic";
 import { activateTab } from "../engine/contentBridge";
 import { overallRowStatus, queueFromPrefilter } from "../model/status";
 import { runIsStale } from "../model/signatures";
@@ -20,6 +22,7 @@ import {
   PlayIcon,
   RefreshIcon,
   StopIcon,
+  XIcon,
 } from "./icons";
 import { ActivityLog } from "./ActivityLog";
 import {
@@ -76,8 +79,9 @@ export function ScreenStep({
             <Badge tone="info">Step 4</Badge>
             <h2>Ready when you are</h2>
             <p>
-              The extension will open a dedicated runner tab, visit queued URLs in order, extract
-              target text, and pause the moment a page passes every check.
+              The extension opens a dedicated runner tab, visits queued URLs in order, extracts
+              target text, and applies your page pass rule. It pauses on a match, or keeps going
+              when automatic continuation is enabled.
             </p>
           </div>
           <div className="hero-mark">
@@ -123,8 +127,10 @@ export function ScreenStep({
               <div>
                 <h3>Start the run</h3>
                 <p>
-                  A dedicated tab opens in the background. When a page matches, that tab comes to
-                  the front so you can review it.
+                  A dedicated tab opens in the background.{" "}
+                  {settings.pauseOnMatch
+                    ? "When a page matches, that tab comes to the front so you can review it."
+                    : "Matches are recorded and the queue continues automatically."}
                 </p>
               </div>
             </div>
@@ -233,7 +239,7 @@ export function ScreenStep({
               <Badge tone="good">
                 <CheckIcon size={13} /> Match
               </Badge>
-              <h3>{matchPage.pageTitle || "Page passed all checks"}</h3>
+              <h3>{matchPage.pageTitle || "Page passed the pass rule"}</h3>
               <p className="url-line">{matchPage.visitedUrl}</p>
             </div>
             <div className="button-row">
@@ -248,6 +254,17 @@ export function ScreenStep({
                 disabled={actionsDisabled}
               >
                 <PlayIcon size={16} /> Continue when ready
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  if (run.lastMatchRow === undefined) return;
+                  void skipPageManually(run.lastMatchRow, { continueRun: true });
+                }}
+                disabled={actionsDisabled}
+                title="Mark this matched page as skipped and continue the queue"
+              >
+                <XIcon size={16} /> Skip match and continue
               </Button>
             </div>
           </div>
@@ -328,7 +345,11 @@ export function ScreenStep({
                     <td>{(rowIndex + 1).toLocaleString()}</td>
                     <td className="url-cell">{rowState?.page?.visitedUrl || rowUrlFromData(dataset, state.urlColumnIndex, rowIndex)}</td>
                     <td>
-                      <StatusBadge status={rowStatus} />
+                      <span className="check-cell">
+                        <StatusBadge status={rowStatus} />
+                        {rowState?.page?.cached ? <Badge tone="info">cached</Badge> : null}
+                        {rowState?.page?.manualSkip ? <Badge tone="warn">manual</Badge> : null}
+                      </span>
                     </td>
                     <td>
                       <div className="mini-checks">
@@ -410,6 +431,22 @@ function PageChecks({
   }
   return (
     <div className="check-results">
+      {page.cached ? <Badge tone="info">cached outcome</Badge> : null}
+      {page.manualSkip ? <Badge tone="warn">skipped manually</Badge> : null}
+      {page.rule ? (
+        <div className="check-result">
+          <div>
+            <strong>Pass rule</strong>
+            <span className="subtle">
+              {formatLogicValue(page.rule)}
+              {page.rule.kind === "score" ? ` · threshold ${page.rule.threshold}` : ""}
+            </span>
+          </div>
+          <Badge tone={page.rule.passed ? "good" : "bad"}>
+            {page.rule.passed ? "pass" : "fail"}
+          </Badge>
+        </div>
+      ) : null}
       {checks.map((check) => {
         const result = page.checks[check.id];
         if (!result) return null;
@@ -500,9 +537,9 @@ function runStatus(status: RunStatus): {
 function runHeadline(status: RunStatus, currentPage?: PageResult, matchPage?: PageResult): string {
   switch (status) {
     case "running":
-      return currentPage?.pageTitle || "Visiting the next listing…";
+      return currentPage?.pageTitle || "Visiting the next URL…";
     case "paused_match":
-      return matchPage?.pageTitle || "A page passed every check";
+      return matchPage?.pageTitle || "A page passed the pass rule";
     case "paused_error":
       return "The run needs attention";
     case "paused_user":

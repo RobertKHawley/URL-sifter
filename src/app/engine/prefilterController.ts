@@ -1,14 +1,19 @@
 import { isJevError, JevClient, JevError } from "../../api/jev";
 import { evaluateProbability, passesScreen } from "../../shared/decision";
 import type { NoulAnswer } from "../../shared/jev";
+import {
+  compileLogic,
+  evaluateCompiledLogic,
+} from "../../shared/logic";
 import { buildFilterQuestionPlan } from "../../shared/questions";
 import type { CheckResult, PrefilterResult } from "../../shared/types";
 import { parseHttpUrl } from "../../shared/url";
 import { prefilterSignature } from "../model/signatures";
-import { filterIssues } from "../model/validation";
+import { prefilterIssues } from "../model/validation";
 import { logActivity } from "../state/activityLogStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { getApiKey } from "../storage/apiKey";
+import { getCachedLink, putCachedLink } from "../storage/linkCache";
 
 let activeController: AbortController | null = null;
 
@@ -16,7 +21,7 @@ export async function startPrefilter(): Promise<void> {
   if (activeController) return;
 
   const initial = useWorkspaceStore.getState();
-  const initialIssues = filterIssues({ ...initial });
+  const initialIssues = prefilterIssues({ ...initial });
   if (!initial.dataset || initial.urlColumnIndex === null) {
     logActivity({ level: "error", kind: "prefilter", message: "Choose a dataset and URL column first." });
     return;
@@ -25,7 +30,7 @@ export async function startPrefilter(): Promise<void> {
     logActivity({
       level: "error",
       kind: "prefilter",
-      message: "Fix the row filter configuration before pre-screening.",
+      message: "Fix the pre-screen configuration before running.",
       detail: initialIssues.join("\n"),
     });
     return;
@@ -61,6 +66,12 @@ export async function startPrefilter(): Promise<void> {
   const urlColumnIndex = initial.urlColumnIndex;
   const filters = initial.filters.map((filter) => ({ ...filter }));
   const settings = { ...initial.settings };
+  const prefilterRule = { ...initial.prefilterRule };
+  const ruleProgram = compileLogic(
+    prefilterRule.expression,
+    filters.map((filter) => filter.ref),
+  );
+  const reuseCachedLinks = initial.reuseCachedLinks;
   const signature = prefilterSignature(initial);
   const controller = new AbortController();
   activeController = controller;
@@ -71,6 +82,7 @@ export async function startPrefilter(): Promise<void> {
     kind: "prefilter",
     message: `Pre-screening ${rows.length} rows${filters.length > 0 ? ` with ${filters.length} filter${filters.length === 1 ? "" : "s"}` : " for URL validity"}.`,
   });
+  let cacheHits = 0;
 
   const client =
     needsJev && apiKey
@@ -108,6 +120,33 @@ export async function startPrefilter(): Promise<void> {
       }
       seenUrls.add(parsed.normalized);
 
+      if (reuseCachedLinks) {
+        const cached = await getCachedLink(parsed.normalized).catch(() => null);
+        if (cached) {
+          cacheHits += 1;
+          useWorkspaceStore.getState().setCachedLink(rowIndex, {
+            status: cached.status,
+            cachedAt: cached.checkedAt,
+          });
+          if (cached.status === "filtered") {
+            commitRow(rowIndex, {
+              status: "filtered",
+              checks: {},
+              cached: "filtered",
+              note: "Reused a cached filtered outcome; filters and page checks were not run again.",
+            });
+            continue;
+          }
+          commitRow(rowIndex, {
+            status: "passed",
+            checks: {},
+            cached: cached.status,
+            note: `Reused a cached ${cached.status} outcome for this link.`,
+          });
+          continue;
+        }
+      }
+
       if (filters.length === 0 || !client) {
         commitRow(rowIndex, { status: "passed", checks: {} });
         continue;
@@ -128,14 +167,30 @@ export async function startPrefilter(): Promise<void> {
         checks[filter.id] = evaluateProbability(answer.noul, filter);
       }
 
-      const pass = Object.values(checks).every((check) =>
-        passesScreen(check.outcome, settings.onUncertain),
+      const evaluation = evaluateCompiledLogic(
+        ruleProgram,
+        filters.map((filter) => {
+          const check = checks[filter.id];
+          return {
+            ref: filter.ref,
+            score: check?.probability ?? 0,
+            passed: check ? passesScreen(check.outcome, settings.onUncertain) : false,
+          };
+        }),
+        prefilterRule.scoreThreshold,
       );
       const prefilter: PrefilterResult = {
-        status: pass ? "passed" : "filtered",
+        status: evaluation.passed ? "passed" : "filtered",
         checks,
+        rule: evaluation,
       };
       commitRow(rowIndex, prefilter);
+      if (!evaluation.passed) {
+        await putCachedLink({
+          url: parsed.normalized,
+          status: "filtered",
+        }).catch(() => undefined);
+      }
 
       if (!sampleRequestLogged) {
         sampleRequestLogged = true;
@@ -153,6 +208,13 @@ export async function startPrefilter(): Promise<void> {
     const passed = useWorkspaceStore
       .getState()
       .rows.filter((rowState) => rowState.prefilter?.status === "passed").length;
+    if (cacheHits > 0) {
+      logActivity({
+        level: "info",
+        kind: "link-cache",
+        message: `Reused ${cacheHits} cached link outcome${cacheHits === 1 ? "" : "s"}.`,
+      });
+    }
     logActivity({
       level: "success",
       kind: "prefilter",

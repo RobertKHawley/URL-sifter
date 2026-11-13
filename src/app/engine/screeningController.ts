@@ -3,11 +3,17 @@ import { isJevError, JevClient, JevError, sleep } from "../../api/jev";
 import { MAX_PREVIEW_CHARS } from "../../shared/constants";
 import { evaluateProbability, passesScreen } from "../../shared/decision";
 import type { NoulAnswer } from "../../shared/jev";
+import {
+  compileLogic,
+  evaluateCompiledLogic,
+  formatLogicValue,
+} from "../../shared/logic";
 import { buildCheckQuestionPlan } from "../../shared/questions";
 import type {
   Check,
   CheckResult,
   FullTextExtraction,
+  LogicEvaluation,
   PageResult,
   PreparedPage,
   Settings,
@@ -20,6 +26,7 @@ import { screeningIssues } from "../model/validation";
 import { logActivity } from "../state/activityLogStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { getApiKey } from "../storage/apiKey";
+import { putCachedLink } from "../storage/linkCache";
 import {
   deleteCachedSelector,
   getCachedSelector,
@@ -216,6 +223,61 @@ export function stopScreening(): void {
   });
 }
 
+export async function skipPageManually(
+  rowIndex: number,
+  options: { continueRun?: boolean } = {},
+): Promise<void> {
+  if (activeController) return;
+  const state = useWorkspaceStore.getState();
+  const page = state.rows[rowIndex]?.page;
+  if (!page || page.status !== "matched") return;
+
+  state.updatePageRow(rowIndex, (current) => ({
+    ...current,
+    status: "skipped",
+    manualSkip: true,
+    note: [current.note, "Skipped manually after review."].filter(Boolean).join(" "),
+  }));
+  try {
+    if (page.visitedUrl) {
+      await putCachedLink({
+        url: page.visitedUrl,
+        status: "skipped",
+        title: page.pageTitle,
+        manualSkip: true,
+      });
+    }
+  } catch (error) {
+    logActivity({
+      level: "warning",
+      kind: "link-cache",
+      message: "Could not update the link cache after a manual skip.",
+      detail: error instanceof Error ? error.message : String(error),
+    });
+  }
+  if (page.visitedUrl) {
+    state.setCachedLink(rowIndex, { status: "skipped", cachedAt: Date.now() });
+  }
+  logActivity({
+    level: "info",
+    kind: "skip",
+    message: `Row ${rowIndex + 1} was skipped manually.`,
+    detail: page.pageTitle || page.visitedUrl,
+  });
+
+  const current = useWorkspaceStore.getState();
+  if (current.run.status === "paused_match" && current.run.lastMatchRow === rowIndex) {
+    current.updateRun({
+      status: "paused_user",
+      note: "Match skipped manually. Continuing the queue.",
+      lastMatchRow: undefined,
+    });
+  }
+  if (options.continueRun) {
+    await continueScreening();
+  }
+}
+
 async function runLoop(apiKey: string, tabId: number): Promise<void> {
   const controller = new AbortController();
   activeController = controller;
@@ -243,6 +305,12 @@ async function runLoop(apiKey: string, tabId: number): Promise<void> {
   const targets = snapshot.targets.map((target) => ({ ...target }));
   const checks = snapshot.checks.map((check) => ({ ...check }));
   const settings: Settings = { ...snapshot.settings };
+  const pageRule = { ...snapshot.pageRule };
+  const reuseCachedLinks = snapshot.reuseCachedLinks;
+  const ruleProgram = compileLogic(
+    pageRule.expression,
+    checks.map((check) => check.ref),
+  );
   const rows = dataset.rows;
   const urlColumnIndex = snapshot.urlColumnIndex;
   const queue = [...snapshot.run.queue];
@@ -272,6 +340,42 @@ async function runLoop(apiKey: string, tabId: number): Promise<void> {
         error: undefined,
         note: undefined,
       });
+
+      const cachedLink = reuseCachedLinks ? store.rows[rowIndex]?.cachedLink : undefined;
+      if (cachedLink) {
+        const cachedStatus = cachedLink.status === "matched" ? "matched" : "skipped";
+        store.setPageRow(rowIndex, {
+          status: cachedStatus,
+          visitedUrl: url,
+          checks: {},
+          extractions: {},
+          cached: true,
+          note: `Reused the cached ${cachedLink.status} outcome. The page was not visited again.`,
+          startedAt,
+          finishedAt: Date.now(),
+        });
+        index += 1;
+        store.updateRun({ index, currentRow: undefined });
+        logActivity({
+          level: "info",
+          kind: "link-cache",
+          message: `Applied cached ${cachedLink.status} outcome to row ${rowIndex + 1}.`,
+          detail: url,
+        });
+        if (index >= queue.length) {
+          store.updateRun({
+            status: "finished",
+            index,
+            currentRow: undefined,
+            finishedAt: Date.now(),
+            note: "The screening queue is finished.",
+          });
+          logUsage(usage);
+          return;
+        }
+        continue;
+      }
+
       store.updatePageRow(rowIndex, (page) => ({
         ...page,
         status: "visiting",
@@ -378,34 +482,72 @@ async function runLoop(apiKey: string, tabId: number): Promise<void> {
           continue;
         }
 
-        const allPass = checks.every((check) => {
-          const result = checkResults[check.id];
-          return result ? passesScreen(result.outcome, settings.onUncertain) : false;
-        });
+        const pageEvaluation = evaluateCompiledLogic(
+          ruleProgram,
+          checks.map((check) => {
+            const result = checkResults[check.id];
+            return {
+              ref: check.ref,
+              score: result?.probability ?? 0,
+              passed: result ? passesScreen(result.outcome, settings.onUncertain) : false,
+            };
+          }),
+          pageRule.scoreThreshold,
+        );
+        const passNote = pageRule.expression.trim()
+          ? `Pass rule returned ${formatLogicValue(pageEvaluation)}.`
+          : "All page checks passed.";
 
-        if (allPass) {
+        if (pageEvaluation.passed) {
           store.setPageRow(rowIndex, {
             ...pageBase,
+            rule: pageEvaluation,
             status: "matched",
-            note: [extractionNote, "All page checks passed."].filter(Boolean).join(" "),
+            note: [extractionNote, passNote].filter(Boolean).join(" "),
           });
+          await cachePageOutcome(prepared.url, "matched", prepared.title);
           index += 1;
-          store.updateRun({
-            status: "paused_match",
-            index,
-            currentRow: undefined,
-            lastMatchRow: rowIndex,
-            note: "A page passed all checks. Review it, then continue screening when ready.",
-          });
+          pagesVisited += 1;
           logActivity({
             level: "success",
             kind: "match",
             message: `Match on row ${rowIndex + 1}: ${prepared.title || prepared.url}`,
-            detail: summarizeChecks(checks, checkResults),
+            detail: summarizeChecks(checks, checkResults, pageEvaluation, pageRule.scoreThreshold),
           });
-          logUsage(usage);
-          await activateTab(tabId);
-          return;
+
+          if (settings.pauseOnMatch) {
+            store.updateRun({
+              status: "paused_match",
+              index,
+              currentRow: undefined,
+              lastMatchRow: rowIndex,
+              note: "A page passed the pass rule. Review it, then continue screening when ready.",
+            });
+            logUsage(usage);
+            await activateTab(tabId);
+            return;
+          }
+
+          store.updateRun({
+            status: "running",
+            index,
+            currentRow: undefined,
+            lastMatchRow: rowIndex,
+            note: "A page matched. Continuing automatically.",
+          });
+          if (index >= queue.length) {
+            store.updateRun({
+              status: "finished",
+              index,
+              currentRow: undefined,
+              finishedAt: Date.now(),
+              note: "The screening queue is finished.",
+            });
+            logActivity({ level: "success", kind: "run", message: "Screening finished: the queue is empty." });
+            logUsage(usage);
+            return;
+          }
+          continue;
         }
 
         const failing = checks
@@ -414,19 +556,26 @@ async function runLoop(apiKey: string, tabId: number): Promise<void> {
             return !result || !passesScreen(result.outcome, settings.onUncertain);
           })
           .map((check) => check.label);
+        const failureText = failing.length
+          ? `Failed: ${failing.join(", ")}.`
+          : pageEvaluation.kind === "score"
+            ? `Pass rule score ${formatLogicValue(pageEvaluation)} did not reach ${pageEvaluation.threshold}.`
+            : "The pass rule returned false.";
         store.setPageRow(rowIndex, {
           ...pageBase,
+          rule: pageEvaluation,
           status: "skipped",
-          note: [extractionNote, `Failed: ${failing.join(", ")}`].filter(Boolean).join(" "),
+          note: [extractionNote, failureText].filter(Boolean).join(" "),
         });
+        await cachePageOutcome(prepared.url, "skipped", prepared.title);
         index += 1;
         pagesVisited += 1;
         store.updateRun({ index });
         logActivity({
           level: "info",
           kind: "skip",
-          message: `Skipped row ${rowIndex + 1}: ${failing.join(", ") || "a check did not pass"}.`,
-          detail: summarizeChecks(checks, checkResults),
+          message: `Skipped row ${rowIndex + 1}: ${failing.join(", ") || "the pass rule did not pass"}.`,
+          detail: summarizeChecks(checks, checkResults, pageEvaluation, pageRule.scoreThreshold),
         });
         if (index >= queue.length) {
           store.updateRun({
@@ -690,7 +839,7 @@ async function runPageChecks(input: {
     groups.set(key, group);
   }
 
-  for (const [targetKey, groupChecks] of groups) {
+  const groupTasks = [...groups.entries()].map(async ([targetKey, groupChecks]) => {
     const text = texts[targetKey];
     if (text === undefined) {
       for (const check of groupChecks) {
@@ -699,7 +848,7 @@ async function runPageChecks(input: {
           error: "No text was available for this check's target.",
         };
       }
-      continue;
+      return;
     }
 
     const target =
@@ -721,6 +870,7 @@ async function runPageChecks(input: {
       level: "info",
       kind: "page-checks",
       message: `Ran ${groupChecks.length} check${groupChecks.length === 1 ? "" : "s"} against ${target.name}.`,
+      detail: "Checks for different target contexts run in parallel.",
       request: answerResult.request,
       response: answerResult.response,
     });
@@ -736,7 +886,19 @@ async function runPageChecks(input: {
       }
       results[check.id] = evaluateProbability(answer.noul, check);
     }
-  }
+  });
+
+  const settled = await Promise.allSettled(groupTasks);
+  const groupsList = [...groups.values()];
+  settled.forEach((outcome, groupIndex) => {
+    if (outcome.status === "fulfilled") return;
+    if (isJevError(outcome.reason)) throw outcome.reason;
+    const message =
+      outcome.reason instanceof Error ? outcome.reason.message : "A page check request failed.";
+    for (const check of groupsList[groupIndex] ?? []) {
+      results[check.id] = { outcome: "error", error: message };
+    }
+  });
 
   for (const check of checks) {
     if (!results[check.id]) {
@@ -839,16 +1001,38 @@ function buildPreviews(texts: Record<string, string>): Record<string, string> {
   return previews;
 }
 
-function summarizeChecks(checks: Check[], results: Record<string, CheckResult>): string {
-  return checks
-    .map((check) => {
-      const result = results[check.id];
-      if (!result) return `${check.label}: not run`;
-      const probability =
-        result.probability === undefined ? "—" : `${(result.probability * 100).toFixed(1)}%`;
-      return `${check.label}: ${result.outcome} (${probability})${result.error ? ` — ${result.error}` : ""}`;
-    })
-    .join("\n");
+async function cachePageOutcome(url: string, status: "matched" | "skipped", title?: string): Promise<void> {
+  try {
+    await putCachedLink({ url, status, title });
+  } catch (error) {
+    logActivity({
+      level: "warning",
+      kind: "link-cache",
+      message: "Could not update the link cache.",
+      detail: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+function summarizeChecks(
+  checks: Check[],
+  results: Record<string, CheckResult>,
+  evaluation?: LogicEvaluation,
+  threshold?: number,
+): string {
+  const lines = checks.map((check) => {
+    const result = results[check.id];
+    if (!result) return `${check.label}: not run`;
+    const probability =
+      result.probability === undefined ? "—" : `${(result.probability * 100).toFixed(1)}%`;
+    return `${check.label}: ${result.outcome} (${probability})${result.error ? ` — ${result.error}` : ""}`;
+  });
+  if (evaluation) {
+    lines.push(
+      `Pass rule: ${formatLogicValue(evaluation)}${threshold !== undefined && evaluation.kind === "score" ? ` (threshold ${threshold})` : ""} — ${evaluation.passed ? "pass" : "fail"}`,
+    );
+  }
+  return lines.join("\n");
 }
 
 function addUsage(total: UsageTotals, usage: { input_tokens: number; output_tokens: number }): void {

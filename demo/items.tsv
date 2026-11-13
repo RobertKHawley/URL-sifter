@@ -1,0 +1,6 @@
+Name	Category	Price	URL
+Aurora Headphones	Audio	189	http://localhost:8000/demo/site/item-a.html
+Drift Speaker	Audio	129	http://localhost:8000/demo/site/item-b.html
+Studio Monitor	Audio	349	http://localhost:8000/demo/site/item-c.html
+Halo Desk Lamp	Lighting	79	http://localhost:8000/demo/site/item-d.html
+Aurora Headphones (duplicate)	Audio	189	http://localhost:8000/demo/site/item-a.html

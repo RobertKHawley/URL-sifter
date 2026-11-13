@@ -12,6 +12,9 @@ export function toPersistedWorkspace(state: WorkspaceData, now = Date.now()): Pe
     filters: state.filters,
     targets: state.targets,
     checks: state.checks,
+    prefilterRule: state.prefilterRule,
+    pageRule: state.pageRule,
+    reuseCachedLinks: state.reuseCachedLinks,
     settings: state.settings,
     rows: state.rows.map((row) => ({
       ...row,

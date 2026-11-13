@@ -1,9 +1,9 @@
 {
-  "name": "job-listing-sifter",
+  "name": "url-sifter",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Cross-browser job listing screener powered by TypeSafe Jev",
+  "description": "Cross-browser URL screener powered by TypeSafe Jev",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

@@ -4,7 +4,9 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_YES_THRESHOLD,
 } from "../../shared/constants";
+import { defaultLogicRule, normalizeLogicRule } from "../../shared/logic";
 import type {
+  CachedLinkReuse,
   Check,
   Dataset,
   Filter,
@@ -12,6 +14,7 @@ import type {
   PersistedWorkspace,
   RowState,
   RunState,
+  ScreeningPreset,
   Settings,
   StepId,
   TargetSpec,
@@ -45,6 +48,9 @@ export function emptyWorkspace(): WorkspaceData {
     filters: [],
     targets: [],
     checks: [],
+    prefilterRule: defaultLogicRule(),
+    pageRule: defaultLogicRule(),
+    reuseCachedLinks: false,
     settings: { ...DEFAULT_SETTINGS },
     rows: [],
     prefilter: emptyProgress(),
@@ -53,9 +59,17 @@ export function emptyWorkspace(): WorkspaceData {
   };
 }
 
-function newFilter(index: number, columnCount: number): Filter {
+function nextRef(prefix: "f" | "c", items: Array<{ ref?: string }>): string {
+  const refs = new Set(items.map((item) => item.ref));
+  let index = 1;
+  while (refs.has(`${prefix}${index}`)) index += 1;
+  return `${prefix}${index}`;
+}
+
+function newFilter(index: number, columnCount: number, filters: Filter[]): Filter {
   return {
     id: makeId("filter"),
+    ref: nextRef("f", filters),
     label: `Filter ${index + 1}`,
     columnIndex: columnCount > 0 ? 0 : -1,
     question: "",
@@ -63,6 +77,7 @@ function newFilter(index: number, columnCount: number): Filter {
     falseCriteria: "",
     yesThreshold: DEFAULT_YES_THRESHOLD,
     noThreshold: DEFAULT_NO_THRESHOLD,
+    inverted: false,
   };
 }
 
@@ -74,9 +89,10 @@ function newTarget(index: number): TargetSpec {
   };
 }
 
-function newCheck(index: number): Check {
+function newCheck(index: number, checks: Check[]): Check {
   return {
     id: makeId("check"),
+    ref: nextRef("c", checks),
     label: `Check ${index + 1}`,
     targetId: "page",
     question: "",
@@ -85,6 +101,26 @@ function newCheck(index: number): Check {
     yesThreshold: DEFAULT_YES_THRESHOLD,
     noThreshold: DEFAULT_NO_THRESHOLD,
   };
+}
+
+function migrateRefs<T extends { ref?: string }>(
+  items: T[],
+  prefix: "f" | "c",
+): Array<T & { ref: string }> {
+  const used = new Set<string>();
+  return items.map((item) => {
+    let ref =
+      typeof item.ref === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(item.ref)
+        ? item.ref
+        : `${prefix}1`;
+    let suffix = 1;
+    while (used.has(ref)) {
+      suffix += 1;
+      ref = `${prefix}${suffix}`;
+    }
+    used.add(ref);
+    return { ...item, ref };
+  });
 }
 
 function updateRow(
@@ -115,12 +151,17 @@ interface WorkspaceStore extends WorkspaceData {
   addCheck: () => void;
   updateCheck: (id: string, patch: Partial<Check>) => void;
   removeCheck: (id: string) => void;
+  updatePrefilterRule: (patch: Partial<WorkspaceData["prefilterRule"]>) => void;
+  updatePageRule: (patch: Partial<WorkspaceData["pageRule"]>) => void;
+  setReuseCachedLinks: (value: boolean) => void;
   updateSettings: (patch: Partial<Settings>) => void;
+  applyPreset: (preset: ScreeningPreset) => void;
   resetResults: () => void;
   startPrefilter: (total: number, signature: string) => void;
   updatePrefilterProgress: (patch: Partial<OperationProgress>) => void;
   finishPrefilter: (status: OperationProgress["status"], error?: string) => void;
   setPrefilterRow: (index: number, row: RowState["prefilter"]) => void;
+  setCachedLink: (index: number, cachedLink: CachedLinkReuse | undefined) => void;
   preparePageRun: (queue: number[], signature: string) => void;
   updateRun: (patch: Partial<RunState>) => void;
   setPageRow: (index: number, page: RowState["page"]) => void;
@@ -176,9 +217,12 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
           ? record.urlColumnIndex
           : null,
       dedupeUrls: record.dedupeUrls ?? true,
-      filters: Array.isArray(record.filters) ? record.filters : [],
+      filters: Array.isArray(record.filters) ? migrateRefs(record.filters, "f") : [],
       targets: Array.isArray(record.targets) ? record.targets : [],
-      checks: Array.isArray(record.checks) ? record.checks : [],
+      checks: Array.isArray(record.checks) ? migrateRefs(record.checks, "c") : [],
+      prefilterRule: normalizeLogicRule(record.prefilterRule),
+      pageRule: normalizeLogicRule(record.pageRule),
+      reuseCachedLinks: record.reuseCachedLinks ?? false,
       settings: { ...DEFAULT_SETTINGS, ...record.settings },
       rows,
       prefilter,
@@ -220,7 +264,12 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   addFilter: () => {
     const { filters, dataset } = get();
-    set({ filters: [...filters, newFilter(filters.length, dataset?.columns.length ?? 0)] });
+    set({
+      filters: [
+        ...filters,
+        newFilter(filters.length, dataset?.columns.length ?? 0, filters),
+      ],
+    });
   },
 
   updateFilter: (id, patch) =>
@@ -251,7 +300,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   addCheck: () => {
     const { checks } = get();
-    set({ checks: [...checks, newCheck(checks.length)] });
+    set({ checks: [...checks, newCheck(checks.length, checks)] });
   },
 
   updateCheck: (id, patch) =>
@@ -262,8 +311,50 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   removeCheck: (id) =>
     set((state) => ({ checks: state.checks.filter((check) => check.id !== id) })),
 
+  updatePrefilterRule: (patch) =>
+    set((state) => ({ prefilterRule: { ...state.prefilterRule, ...patch } })),
+
+  updatePageRule: (patch) =>
+    set((state) => ({ pageRule: { ...state.pageRule, ...patch } })),
+
+  setReuseCachedLinks: (reuseCachedLinks) => set({ reuseCachedLinks }),
+
   updateSettings: (patch) =>
     set((state) => ({ settings: { ...state.settings, ...patch } })),
+
+  applyPreset: (preset) => {
+    const state = get();
+    const config = preset.config;
+    const columns = state.dataset?.columns ?? [];
+    let urlColumnIndex = state.urlColumnIndex;
+    if (config.urlColumnName && columns.includes(config.urlColumnName)) {
+      urlColumnIndex = columns.indexOf(config.urlColumnName);
+    } else if (
+      config.urlColumnIndex !== null &&
+      config.urlColumnIndex >= 0 &&
+      config.urlColumnIndex < columns.length
+    ) {
+      urlColumnIndex = config.urlColumnIndex;
+    }
+    set({
+      urlColumnIndex,
+      dedupeUrls: config.dedupeUrls ?? true,
+      filters: migrateRefs(config.filters, "f"),
+      targets: config.targets.map((target) => ({ ...target })),
+      checks: migrateRefs(config.checks, "c"),
+      prefilterRule: normalizeLogicRule(config.prefilterRule),
+      pageRule: normalizeLogicRule(config.pageRule),
+      reuseCachedLinks: config.reuseCachedLinks ?? false,
+      settings: {
+        ...state.settings,
+        delayMs: config.settings.delayMs,
+        settleMs: config.settings.settleMs,
+        maxTextChars: config.settings.maxTextChars,
+        onUncertain: config.settings.onUncertain,
+        pauseOnMatch: config.settings.pauseOnMatch ?? true,
+      },
+    });
+  },
 
   resetResults: () =>
     set((state) => ({
@@ -306,6 +397,11 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
         ...state.prefilter,
         completed: Math.min(state.prefilter.total, state.prefilter.completed + 1),
       },
+    })),
+
+  setCachedLink: (index, cachedLink) =>
+    set((state) => ({
+      rows: updateRow(state.rows, index, (row) => ({ ...row, cachedLink })),
     })),
 
   preparePageRun: (queue, configSignature) => {
