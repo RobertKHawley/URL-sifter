@@ -268,7 +268,7 @@ export function PrefilterStep({
 
         <LogicRuleEditor
           title="Pre-screen pass rule"
-          description="Combine filter answers into one pass rule for each row. Individual filters still keep their own probability and verdict."
+          description="Add an optional row-level condition. Every filter with thresholds enabled must pass, and this rule must also pass. Leave it blank to use the individual filters alone."
           rule={prefilterRule}
           refs={filters.map((filter) => ({
             ref: filter.ref,
@@ -276,6 +276,7 @@ export function PrefilterStep({
           }))}
           onChange={updatePrefilterRule}
           disabled={running}
+          gateWithChecks="filter"
         />
 
         <div className="link-cache-panel">

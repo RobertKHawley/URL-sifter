@@ -166,6 +166,10 @@ try {
   assert.match(await filterCard.innerText(), /Thresholds are off/);
   await filterThresholdsToggle.check();
 
+  // The expression always passes, but it is an additional condition: the individual
+  // Audio product filter must still pass. The Lighting row must remain filtered out.
+  await appPage.getByLabel("Pre-screen pass rule pass expression").fill("f1 > 0.01");
+
   await appPage.getByRole("button", { name: "Run pre-screen" }).click();
   await appPage.getByText("Pre-screen complete.").waitFor({ timeout: 30_000 });
   assert.equal(await appPage.locator('.stat-card:has-text("Passed") strong').textContent(), "3");

@@ -337,7 +337,7 @@ export function ChecksStep({
             label: check.label || "Untitled check",
           }))}
           onChange={updatePageRule}
-          gateWithChecks
+          gateWithChecks="check"
         />
       </Card>
 

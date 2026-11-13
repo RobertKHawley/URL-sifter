@@ -3,6 +3,7 @@ import { evaluateProbability, passesScreen } from "../../shared/decision";
 import type { NoulAnswer } from "../../shared/jev";
 import {
   compileLogic,
+  enabledChecksPassed,
   evaluateCompiledLogic,
 } from "../../shared/logic";
 import { buildFilterQuestionPlan } from "../../shared/questions";
@@ -167,27 +168,30 @@ export async function startPrefilter(): Promise<void> {
         checks[filter.id] = evaluateProbability(answer.noul, filter);
       }
 
+      const refValues = filters.map((filter) => {
+        const check = checks[filter.id];
+        const enabled = filter.thresholdsEnabled !== false;
+        return {
+          ref: filter.ref,
+          score: check?.probability ?? 0,
+          passed: enabled && check ? passesScreen(check.outcome, settings.onUncertain) : false,
+          enabled,
+        };
+      });
       const evaluation = evaluateCompiledLogic(
         ruleProgram,
-        filters.map((filter) => {
-          const check = checks[filter.id];
-          const enabled = filter.thresholdsEnabled !== false;
-          return {
-            ref: filter.ref,
-            score: check?.probability ?? 0,
-            passed: enabled && check ? passesScreen(check.outcome, settings.onUncertain) : false,
-            enabled,
-          };
-        }),
+        refValues,
         prefilterRule.scoreThreshold,
       );
+      const filtersPassed = enabledChecksPassed(refValues);
+      const passed = filtersPassed && evaluation.passed;
       const prefilter: PrefilterResult = {
-        status: evaluation.passed ? "passed" : "filtered",
+        status: passed ? "passed" : "filtered",
         checks,
         rule: evaluation,
       };
       commitRow(rowIndex, prefilter);
-      if (!evaluation.passed) {
+      if (!passed) {
         await putCachedLink({
           url: parsed.normalized,
           status: "filtered",

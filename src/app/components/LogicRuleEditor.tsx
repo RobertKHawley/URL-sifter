@@ -15,7 +15,7 @@ export function LogicRuleEditor({
   refs,
   onChange,
   disabled = false,
-  gateWithChecks = false,
+  gateWithChecks,
 }: {
   title: string;
   description: string;
@@ -23,7 +23,7 @@ export function LogicRuleEditor({
   refs: LogicReferenceOption[];
   onChange: (patch: Partial<LogicRule>) => void;
   disabled?: boolean;
-  gateWithChecks?: boolean;
+  gateWithChecks?: "filter" | "check";
 }) {
   const textarea = useRef<HTMLTextAreaElement>(null);
   const error = validateLogicRule(rule, refs.map((item) => item.ref));
@@ -65,7 +65,7 @@ export function LogicRuleEditor({
         label="Pass expression"
         hint={
           gateWithChecks
-            ? "Optional extra condition. Every check with thresholds enabled must also pass. Use check references, brackets, AND / OR / NOT, + - *, comparisons, COUNT(), and SUM()."
+            ? `Optional extra condition. Every ${gateWithChecks} with thresholds enabled must also pass. Use check references, brackets, AND / OR / NOT, + - *, comparisons, COUNT(), and SUM().`
             : "Leave blank to require every check to pass. Use check references, brackets, AND / OR / NOT, + - *, comparisons, COUNT(), and SUM()."
         }
         error={error}
@@ -130,7 +130,7 @@ export function LogicRuleEditor({
         <p className="subtle">
           {gateWithChecks
             ? rule.expression.trim()
-              ? "A boolean result passes when true. A numeric result passes when it is at least this threshold. Every check with thresholds enabled must also pass."
+              ? `A boolean result passes when true. A numeric result passes when it is at least this threshold. Every ${gateWithChecks} with thresholds enabled must also pass.`
               : "With no expression, the individual yes/no thresholds for every check decide the result."
             : rule.expression.trim()
               ? "A boolean result passes when true. A numeric result passes when it is at least this threshold."
