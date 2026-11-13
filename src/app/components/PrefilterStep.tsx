@@ -223,7 +223,11 @@ export function PrefilterStep({
                   yesThreshold={filter.yesThreshold}
                   noThreshold={filter.noThreshold}
                   inverted={filter.inverted}
+                  thresholdsEnabled={filter.thresholdsEnabled !== false}
                   onChange={(next) => updateFilter(filter.id, next)}
+                  onThresholdsEnabledChange={(enabled) =>
+                    updateFilter(filter.id, { thresholdsEnabled: enabled })
+                  }
                 />
 
                 <Details summary="Optional criteria for the yes and no cases">

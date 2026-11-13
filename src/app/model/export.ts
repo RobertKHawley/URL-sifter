@@ -1,4 +1,4 @@
-import { formatProbability, verdictLabel } from "../../shared/decision";
+import { formatProbability, resultVerdictLabel } from "../../shared/decision";
 import { formatLogicValue } from "../../shared/logic";
 import type { WorkspaceData } from "../../shared/types";
 import { overallRowStatus, rowUrl } from "../model/status";
@@ -88,7 +88,7 @@ export function buildExportTable(data: WorkspaceData): ExportTable {
     extraColumns.push({
       header: `Pre: ${filter.label} (verdict)`,
       value: (index) =>
-        verdictLabel(data.rows[index]?.prefilter?.checks[filter.id]?.verdict, filter.inverted),
+        resultVerdictLabel(data.rows[index]?.prefilter?.checks[filter.id], filter.inverted),
     });
   }
 
@@ -100,7 +100,7 @@ export function buildExportTable(data: WorkspaceData): ExportTable {
     extraColumns.push({
       header: `Page: ${check.label} (verdict)`,
       value: (index) =>
-        verdictLabel(data.rows[index]?.page?.checks[check.id]?.verdict, check.inverted),
+        resultVerdictLabel(data.rows[index]?.page?.checks[check.id], check.inverted),
     });
   }
 

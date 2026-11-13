@@ -145,6 +145,14 @@ describe("export", () => {
     expect(table.rows[1]).toEqual(expect.arrayContaining(["8.0%", "Yes"]));
   });
 
+  it("exports Off for checks whose thresholds are disabled", () => {
+    const workspace = makeWorkspace();
+    workspace.checks[0].thresholdsEnabled = false;
+    workspace.rows[0].page!.checks.c1 = { probability: 0.81, outcome: "unscored" };
+    const table = buildExportTable(workspace);
+    expect(table.rows[0]).toEqual(expect.arrayContaining(["81.0%", "Off"]));
+  });
+
   it("escapes tabs, newlines, and quotes in TSV output", () => {
     const table = buildExportTable(makeWorkspace());
     const tsv = toTsv(table);

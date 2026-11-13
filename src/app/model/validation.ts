@@ -48,8 +48,10 @@ export function filterIssues(data: WorkspaceData): string[] {
     ) {
       issues.push(`${prefix} points at a column that does not exist.`);
     }
-    const thresholdIssue = thresholdError(filter.yesThreshold, filter.noThreshold);
-    if (thresholdIssue) issues.push(`${prefix}: ${thresholdIssue}`);
+    if (filter.thresholdsEnabled !== false) {
+      const thresholdIssue = thresholdError(filter.yesThreshold, filter.noThreshold);
+      if (thresholdIssue) issues.push(`${prefix}: ${thresholdIssue}`);
+    }
     if (!!filter.trueCriteria.trim() !== !!filter.falseCriteria.trim()) {
       issues.push(`${prefix} needs both a true criterion and a false criterion, or neither.`);
     }
@@ -105,8 +107,10 @@ export function checkIssues(data: WorkspaceData): string[] {
     if (!targetIds.has(check.targetId)) {
       issues.push(`${prefix} points at a target that no longer exists.`);
     }
-    const thresholdIssue = thresholdError(check.yesThreshold, check.noThreshold);
-    if (thresholdIssue) issues.push(`${prefix}: ${thresholdIssue}`);
+    if (check.thresholdsEnabled !== false) {
+      const thresholdIssue = thresholdError(check.yesThreshold, check.noThreshold);
+      if (thresholdIssue) issues.push(`${prefix}: ${thresholdIssue}`);
+    }
     if (!!check.trueCriteria.trim() !== !!check.falseCriteria.trim()) {
       issues.push(`${prefix} needs both a true criterion and a false criterion, or neither.`);
     }

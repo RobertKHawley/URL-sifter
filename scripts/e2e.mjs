@@ -161,6 +161,11 @@ try {
   await expectThreshold(filterThresholds, "Yes at ≥", "0.8", "No at ≤", "0.3");
   await filterThresholds.nth(0).locator("input").fill("0.7");
 
+  const filterThresholdsToggle = filterCard.getByLabel("Use thresholds");
+  await filterThresholdsToggle.uncheck();
+  assert.match(await filterCard.innerText(), /Thresholds are off/);
+  await filterThresholdsToggle.check();
+
   await appPage.getByRole("button", { name: "Run pre-screen" }).click();
   await appPage.getByText("Pre-screen complete.").waitFor({ timeout: 30_000 });
   assert.equal(await appPage.locator('.stat-card:has-text("Passed") strong').textContent(), "3");
@@ -190,6 +195,11 @@ try {
   await expectThreshold(checkThresholds, "No at ≥", "0.7", "Yes at ≤", "0.3");
   await checkCard.getByRole("button", { name: /Flip yes\/no/ }).click();
   await expectThreshold(checkThresholds, "Yes at ≥", "0.7", "No at ≤", "0.3");
+
+  const checkThresholdsToggle = checkCard.getByLabel("Use thresholds");
+  await checkThresholdsToggle.uncheck();
+  assert.match(await checkCard.innerText(), /Thresholds are off/);
+  await checkThresholdsToggle.check();
 
   await appPage.getByLabel("Page pass rule pass expression").fill("SUM() >= 0.9");
 

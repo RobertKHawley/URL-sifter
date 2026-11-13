@@ -3,7 +3,9 @@ import {
   evaluateProbability,
   formatProbability,
   outcomeFor,
+  outcomeLabel,
   passesScreen,
+  resultVerdictLabel,
   thresholdError,
   verdictFor,
   verdictLabel,
@@ -82,6 +84,21 @@ describe("decision helpers", () => {
     const invertedNo = evaluateProbability(0.96, invertedCheck);
     expect(invertedNo.probability).toBeCloseTo(0.04);
     expect(invertedNo).toMatchObject({ verdict: "no", outcome: "fail" });
+  });
+
+  it("keeps probabilities but skips threshold verdicts when they are disabled", () => {
+    const result = evaluateProbability(0.82, {
+      yesThreshold: 0.7,
+      noThreshold: 0.3,
+      thresholdsEnabled: false,
+    });
+    expect(result).toEqual({
+      probability: 0.82,
+      rawProbability: undefined,
+      outcome: "unscored",
+    });
+    expect(outcomeLabel("unscored")).toBe("Threshold off");
+    expect(resultVerdictLabel(result)).toBe("Off");
   });
 
   it("swaps the displayed answer label for inverted checks", () => {

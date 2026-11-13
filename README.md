@@ -4,10 +4,10 @@ A cross-browser Manifest V3 extension for screening arbitrary web pages with [Ty
 
 | Area | What it does |
 | --- | --- |
-| Row pre-screen | One Jev Noul per row filter, per-filter yes/no thresholds, optional yes/no flipping, URL validation, and deduplication. |
+| Row pre-screen | One Jev Noul per row filter, per-filter yes/no thresholds, optional yes/no flipping or threshold bypass, URL validation, and deduplication. |
 | Pass rules | Combine answers with brackets, `AND`/`OR`/`NOT`, arithmetic, comparisons, `COUNT()`, `SUM()`, and a score threshold. Rules apply separately to pre-screen and page checks. |
 | Page targets | Optional natural-language targets such as “product overview” or “shipping details”. Jev chooses among code-generated DOM text regions; the extension caches the resulting CSS selector. |
-| Page checks | Yes/no questions on a target or the full page, with optional yes/no flipping. Questions sharing a target are bundled in one request; different target contexts are judged in parallel. |
+| Page checks | Yes/no questions on a target or the full page, with optional yes/no flipping or threshold bypass. Questions sharing a target are bundled in one request; different target contexts are judged in parallel. |
 | Review controls | Pause on a match or continue automatically. A matched page can be skipped manually when it passes the rule but is not what you wanted. |
 | Link cache | Remembers whether each normalized URL was filtered, matched, or skipped. Choose per run whether to reuse cached outcomes or screen every link again. |
 | Presets | Save the full screening configuration — URL column, dedupe, filters, rules, targets, checks, and run behavior — and load it later. |
@@ -39,9 +39,9 @@ Use `npm run build:chrome` or `npm run build:firefox` to build one target. The t
 
 1. **Data**: paste TSV with a header row, choose the URL column, and decide whether to deduplicate normalized URLs. Data is held in IndexedDB in the extension origin.
 2. **Settings**: add your TypeSafe API key. It is encrypted with AES-GCM; the non-extractable key is stored in IndexedDB and the ciphertext in `chrome.storage.local`. Use **Test connection** to verify the endpoint and model.
-3. **Pre-screen**: add row filters. Each filter targets a column (or the whole row) and asks one yes/no question. Defaults are pass at ≥ 70% and fail at ≤ 30%; between the thresholds is *uncertain*. The run policy controls whether uncertain rows pass. Use **Flip yes/no** to swap the pass/fail labels and treat the opposite answer as Yes. The green boundary always means pass and the red boundary always means fail. Result badges keep the pass/fail colour and show the answer that produced it, so an inverted pass is labelled No. Add at least one filter, or run validation only.
-4. **Row pass rule**: optionally combine filter answers into one rule. Leave the expression blank to require every filter to pass.
-5. **Page checks**: optionally add page targets and descriptions. Add checks, bind each to a target or the full page, and set thresholds. Checks use the same **Flip yes/no** control as row filters. Add at least one check. Optionally define a page pass rule.
+3. **Pre-screen**: add row filters. Each filter targets a column (or the whole row) and asks one yes/no question. Defaults are pass at ≥ 70% and fail at ≤ 30%; between the thresholds is *uncertain*. The run policy controls whether uncertain rows pass. Use **Flip yes/no** to swap the pass/fail labels and treat the opposite answer as Yes. The green boundary always means pass and the red boundary always means fail. Result badges keep the pass/fail colour and show the answer that produced it, so an inverted pass is labelled No. Use **Use thresholds** to turn a filter's gating off while keeping its probability available to the pass rule. Add at least one filter, or run validation only.
+4. **Row pass rule**: optionally combine filter answers into one rule. Leave the expression blank to require every filter with thresholds enabled to pass.
+5. **Page checks**: optionally add page targets and descriptions. Add checks, bind each to a target or the full page, and set thresholds. Checks use the same **Flip yes/no** and **Use thresholds** controls as row filters. Add at least one check. Optionally define a page pass rule.
 6. **Run behavior**: choose the delay, settle time, text cap, uncertain policy, whether to pause on a match, and whether to reuse cached link outcomes.
 7. **Screen**: start the run. A background runner tab visits queued URLs with a delay. A match pauses the run and brings the tab forward, unless automatic continuation is enabled. Review a match and either continue or use **Skip match and continue**.
 8. **Results**: download or copy the augmented TSV. Each check contributes `<label> (p)` and `<label> (verdict)` columns. Pass rules, cached status, target selector/source/character metadata, and notes are included. JSON export includes the structured results.
@@ -73,9 +73,9 @@ Pass rules are code-side arithmetic over Jev scores and thresholded check outcom
 | `NOT x`, `1 - x` | Invert a score. |
 | `( … )` | Group expressions. |
 | `<`, `>`, `<=`, `>=`, `=`, `!=` | Compare scores and produce a boolean. |
-| `COUNT()` | Number of stage checks that passed their own yes/no thresholds. |
+| `COUNT()` | Number of enabled stage checks that passed their own yes/no thresholds. |
 | `COUNT(f1, f2)` | Number of the named checks that passed. |
-| `SUM()` | Sum of all stage scores. |
+| `SUM()` | Sum of all enabled stage scores. |
 | `SUM(f1, f2)` | Sum of the named scores. |
 
 A boolean result passes when true. A numeric result passes when it is at least the rule's **score threshold**. The threshold may be greater than 1, which is useful for totals and counts. With the supported operations, scores remain non-negative: references are probabilities, addition and multiplication keep values non-negative, and `NOT` subtracts a probability from 1.
@@ -94,7 +94,9 @@ SUM(f1, f2) > 1.2
 
 `AND` and `OR` combine comparisons naturally, e.g. `f1 > 0.7 AND f2 > 0.7`. For the product of two scores, write `f1 * f2`.
 
-Leave the expression blank for the simple default: every check must pass. Individual check thresholds still control each check's yes/no verdict and the values counted by `COUNT()`.
+Leave the expression blank for the simple default: every check with thresholds enabled must pass. Individual check thresholds still control each check's yes/no verdict and the values counted by `COUNT()`.
+
+When thresholds are off, the check still runs and its probability remains available through its reference. It is excluded from the blank-expression default and from no-argument `COUNT()` and `SUM()`. Explicit score references and `SUM(ref)` still use it; `COUNT(ref)` treats it as not passing because it has no threshold verdict.
 
 ## Link cache
 

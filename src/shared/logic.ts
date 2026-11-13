@@ -28,6 +28,7 @@ export interface LogicRefValue {
   ref: string;
   score: number;
   passed: boolean;
+  enabled?: boolean;
 }
 
 type Token =
@@ -90,7 +91,9 @@ export function evaluateCompiledLogic(
 ): LogicEvaluation {
   const values = new Map(refs.map((item) => [item.ref, item]));
   if (!program.root) {
-    const passed = refs.every((item) => item.passed);
+    const passed = refs
+      .filter((item) => item.enabled !== false)
+      .every((item) => item.passed);
     return { kind: "boolean", value: passed, passed };
   }
 
@@ -182,7 +185,7 @@ function evaluateNode(node: LogicNode, refs: Map<string, LogicRefValue>): number
 
 function evaluateCall(node: Extract<LogicNode, { kind: "call" }>, refs: Map<string, LogicRefValue>): number {
   if (node.args.length === 0) {
-    const all = [...refs.values()];
+    const all = [...refs.values()].filter((item) => item.enabled !== false);
     return node.name === "SUM"
       ? all.reduce((total, item) => total + item.score, 0)
       : all.filter((item) => item.passed).length;

@@ -36,13 +36,26 @@ export function thresholdError(yesThreshold: number, noThreshold: number): strin
 
 export function evaluateProbability(
   rawProbability: number,
-  check: { yesThreshold: number; noThreshold: number; inverted?: boolean },
+  check: {
+    yesThreshold: number;
+    noThreshold: number;
+    inverted?: boolean;
+    thresholdsEnabled?: boolean;
+  },
 ): CheckResult {
   const probability = check.inverted ? 1 - rawProbability : rawProbability;
+  const rawProbabilityValue = check.inverted ? rawProbability : undefined;
+  if (check.thresholdsEnabled === false) {
+    return {
+      probability,
+      rawProbability: rawProbabilityValue,
+      outcome: "unscored",
+    };
+  }
   const verdict = verdictFor(probability, check.yesThreshold, check.noThreshold);
   return {
     probability,
-    rawProbability: check.inverted ? rawProbability : undefined,
+    rawProbability: rawProbabilityValue,
     verdict,
     outcome: verdict === "yes" ? "pass" : verdict === "no" ? "fail" : "uncertain",
   };
@@ -61,6 +74,8 @@ export function outcomeLabel(outcome: CheckOutcome): string {
       return "Fail";
     case "uncertain":
       return "Uncertain";
+    case "unscored":
+      return "Threshold off";
     case "error":
       return "Error";
     default:
@@ -83,4 +98,12 @@ export function verdictLabel(verdict: Verdict | undefined, inverted = false): st
     default:
       return "—";
   }
+}
+
+export function resultVerdictLabel(
+  result: CheckResult | undefined,
+  inverted = false,
+): string {
+  if (result?.outcome === "unscored") return "Off";
+  return verdictLabel(result?.verdict, inverted);
 }

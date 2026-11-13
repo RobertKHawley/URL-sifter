@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { formatProbability, verdictLabel } from "../../shared/decision";
+import { formatProbability, resultVerdictLabel } from "../../shared/decision";
 import { formatLogicValue } from "../../shared/logic";
 import { parseHttpUrl } from "../../shared/url";
 import type { PageResult, RowState, WorkspaceData } from "../../shared/types";
@@ -366,7 +366,9 @@ function ResultRow({
                               ? "bad"
                               : result.outcome === "uncertain"
                                 ? "warn"
-                                : "bad"
+                                : result.outcome === "unscored"
+                                  ? "neutral"
+                                  : "bad"
                       }
                       title={
                         result?.probability === undefined
@@ -535,7 +537,7 @@ function RowDetail({
                       <strong>{check.label}</strong>
                       <span className="subtle">
                         {formatProbability(result.probability)} ·{" "}
-                        {verdictLabel(result.verdict, check.inverted)}
+                        {resultVerdictLabel(result, check.inverted)}
                       </span>
                     </div>
                     <OutcomeBadge

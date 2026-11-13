@@ -841,6 +841,34 @@ p {
   border-radius: 10px;
 }
 
+.threshold-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 7px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.threshold-toggle input {
+  accent-color: var(--accent);
+}
+
+.threshold-control--off .threshold-inputs {
+  opacity: 0.45;
+}
+
+.threshold-control--off .mini-field > span {
+  color: var(--muted-2);
+}
+
+.threshold-control--off .threshold-toggle {
+  color: var(--ink);
+}
+
 .threshold-inputs {
   display: flex;
   gap: 10px;

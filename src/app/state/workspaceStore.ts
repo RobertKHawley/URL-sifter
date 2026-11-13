@@ -78,6 +78,7 @@ function newFilter(index: number, columnCount: number, filters: Filter[]): Filte
     yesThreshold: DEFAULT_YES_THRESHOLD,
     noThreshold: DEFAULT_NO_THRESHOLD,
     inverted: false,
+    thresholdsEnabled: true,
   };
 }
 
@@ -101,6 +102,7 @@ function newCheck(index: number, checks: Check[]): Check {
     yesThreshold: DEFAULT_YES_THRESHOLD,
     noThreshold: DEFAULT_NO_THRESHOLD,
     inverted: false,
+    thresholdsEnabled: true,
   };
 }
 

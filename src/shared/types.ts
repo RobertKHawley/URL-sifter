@@ -40,6 +40,7 @@ export interface Filter {
   yesThreshold: number;
   noThreshold: number;
   inverted?: boolean;
+  thresholdsEnabled?: boolean;
 }
 
 export interface TargetSpec {
@@ -59,10 +60,11 @@ export interface Check {
   yesThreshold: number;
   noThreshold: number;
   inverted?: boolean;
+  thresholdsEnabled?: boolean;
 }
 
 export type Verdict = "yes" | "no" | "uncertain";
-export type CheckOutcome = "pass" | "fail" | "uncertain" | "error" | "not_run";
+export type CheckOutcome = "pass" | "fail" | "uncertain" | "unscored" | "error" | "not_run";
 
 export interface CheckResult {
   probability?: number;

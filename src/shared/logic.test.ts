@@ -55,6 +55,18 @@ describe("logic rules", () => {
     expect(run("SUM(f1, f2) >= 1.2")).toMatchObject({ kind: "boolean", value: true });
   });
 
+  it("excludes disabled thresholds from default and aggregate rules", () => {
+    const values: LogicRefValue[] = [
+      { ref: "f1", score: 0.8, passed: true },
+      { ref: "f2", score: 0.4, passed: false, enabled: false },
+    ];
+    expect(run("", 1, values)).toMatchObject({ kind: "boolean", passed: true });
+    expect(run("COUNT()", 1, values)).toMatchObject({ value: 1 });
+    expect(Number(run("SUM()", 1, values).value)).toBeCloseTo(0.8);
+    expect(Number(run("f2", 1, values).value)).toBeCloseTo(0.4);
+    expect(run("COUNT(f2)", 1, values)).toMatchObject({ value: 0 });
+  });
+
   it("accepts score thresholds above one", () => {
     expect(run("SUM()", 1.5)).toMatchObject({ kind: "score", passed: true, threshold: 1.5 });
     expect(Number(run("SUM()", 1.5).value)).toBeCloseTo(1.9);

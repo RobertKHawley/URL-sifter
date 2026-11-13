@@ -488,17 +488,19 @@ async function runLoop(apiKey: string, tabId: number): Promise<void> {
           ruleProgram,
           checks.map((check) => {
             const result = checkResults[check.id];
+            const enabled = check.thresholdsEnabled !== false;
             return {
               ref: check.ref,
               score: result?.probability ?? 0,
-              passed: result ? passesScreen(result.outcome, settings.onUncertain) : false,
+              passed: enabled && result ? passesScreen(result.outcome, settings.onUncertain) : false,
+              enabled,
             };
           }),
           pageRule.scoreThreshold,
         );
         const passNote = pageRule.expression.trim()
           ? `Pass rule returned ${formatLogicValue(pageEvaluation)}.`
-          : "All page checks passed.";
+          : "All enabled page checks passed.";
 
         if (pageEvaluation.passed) {
           store.setPageRow(rowIndex, {
@@ -554,6 +556,7 @@ async function runLoop(apiKey: string, tabId: number): Promise<void> {
 
         const failing = checks
           .filter((check) => {
+            if (check.thresholdsEnabled === false) return false;
             const result = checkResults[check.id];
             return !result || !passesScreen(result.outcome, settings.onUncertain);
           })

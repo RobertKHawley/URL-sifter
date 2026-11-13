@@ -54,4 +54,27 @@ describe("inverted result presentation", () => {
     expect(inverted).toContain('value="0.3"');
     expect(inverted.indexOf("mini-field--pass")).toBeLessThan(inverted.indexOf("mini-field--fail"));
   });
+
+  it("shows thresholds as off without removing the probability result", () => {
+    const control = renderToStaticMarkup(
+      createElement(ThresholdControl, {
+        yesThreshold: 0.8,
+        noThreshold: 0.3,
+        thresholdsEnabled: false,
+        onChange: () => undefined,
+        onThresholdsEnabledChange: () => undefined,
+      }),
+    );
+    expect(control).toContain("Use thresholds");
+    expect(control).toContain("Thresholds are off");
+    expect(control).toContain("still available to the pass rule");
+    expect(control).toContain("disabled");
+    expect(control).toContain("threshold-control--off");
+
+    const badge = renderToStaticMarkup(
+      createElement(OutcomeBadge, { outcome: "unscored" }),
+    );
+    expect(badge).toContain("badge--neutral");
+    expect(badge).toContain(">Off</span>");
+  });
 });

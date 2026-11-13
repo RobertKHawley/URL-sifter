@@ -171,10 +171,12 @@ export async function startPrefilter(): Promise<void> {
         ruleProgram,
         filters.map((filter) => {
           const check = checks[filter.id];
+          const enabled = filter.thresholdsEnabled !== false;
           return {
             ref: filter.ref,
             score: check?.probability ?? 0,
-            passed: check ? passesScreen(check.outcome, settings.onUncertain) : false,
+            passed: enabled && check ? passesScreen(check.outcome, settings.onUncertain) : false,
+            enabled,
           };
         }),
         prefilterRule.scoreThreshold,

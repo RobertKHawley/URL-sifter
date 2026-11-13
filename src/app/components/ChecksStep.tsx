@@ -287,7 +287,11 @@ export function ChecksStep({
                   yesThreshold={check.yesThreshold}
                   noThreshold={check.noThreshold}
                   inverted={check.inverted}
+                  thresholdsEnabled={check.thresholdsEnabled !== false}
                   onChange={(next) => updateCheck(check.id, next)}
+                  onThresholdsEnabledChange={(enabled) =>
+                    updateCheck(check.id, { thresholdsEnabled: enabled })
+                  }
                 />
 
                 <Details summary="Optional criteria for the yes and no cases">

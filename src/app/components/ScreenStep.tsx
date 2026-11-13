@@ -369,7 +369,9 @@ export function ScreenStep({
                                           ? "bad"
                                           : result.outcome === "uncertain"
                                             ? "warn"
-                                            : "bad"
+                                            : result.outcome === "unscored"
+                                              ? "neutral"
+                                              : "bad"
                                   }
                                 >
                                   {check.label}

@@ -98,6 +98,12 @@ describe("configuration signatures", () => {
     invertedCheck.checks[0].inverted = true;
     expect(runSignature(invertedCheck)).not.toBe(runSignature(base));
 
+    const thresholdsOff = makeWorkspace();
+    thresholdsOff.filters[0].thresholdsEnabled = false;
+    thresholdsOff.checks[0].thresholdsEnabled = false;
+    expect(prefilterSignature(thresholdsOff)).not.toBe(prefilterSignature(base));
+    expect(runSignature(thresholdsOff)).not.toBe(runSignature(base));
+
     const reuse = makeWorkspace();
     reuse.reuseCachedLinks = true;
     expect(prefilterSignature(reuse)).not.toBe(prefilterSignature(base));

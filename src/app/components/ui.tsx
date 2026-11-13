@@ -67,19 +67,34 @@ export function ThresholdControl({
   yesThreshold,
   noThreshold,
   inverted = false,
+  thresholdsEnabled = true,
   onChange,
+  onThresholdsEnabledChange,
 }: {
   yesThreshold: number;
   noThreshold: number;
   inverted?: boolean;
+  thresholdsEnabled?: boolean;
   onChange: (next: { yesThreshold: number; noThreshold: number }) => void;
+  onThresholdsEnabledChange?: (enabled: boolean) => void;
 }) {
   const error = thresholdError(yesThreshold, noThreshold);
   const passLabel = inverted ? "No at ≥" : "Yes at ≥";
   const failLabel = inverted ? "Yes at ≤" : "No at ≤";
+  const enabled = thresholdsEnabled !== false;
 
   return (
-    <div className="threshold-control">
+    <div className={`threshold-control ${enabled ? "" : "threshold-control--off"}`.trim()}>
+      {onThresholdsEnabledChange ? (
+        <label className="threshold-toggle">
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(event) => onThresholdsEnabledChange(event.target.checked)}
+          />
+          <span>Use thresholds</span>
+        </label>
+      ) : null}
       <div className="threshold-inputs">
         <label className="mini-field mini-field--pass">
           <span>{passLabel}</span>
@@ -89,6 +104,7 @@ export function ThresholdControl({
             max={1}
             step={0.05}
             value={yesThreshold}
+            disabled={!enabled}
             onChange={(event) =>
               onChange({ yesThreshold: Number(event.target.value), noThreshold })
             }
@@ -102,6 +118,7 @@ export function ThresholdControl({
             max={1}
             step={0.05}
             value={noThreshold}
+            disabled={!enabled}
             onChange={(event) =>
               onChange({ yesThreshold, noThreshold: Number(event.target.value) })
             }
@@ -109,7 +126,12 @@ export function ThresholdControl({
         </label>
       </div>
       <div className="threshold-note">
-        {error ? (
+        {!enabled ? (
+          <>
+            Thresholds are off. The probability is still available to the pass rule and does not
+            gate the default result.
+          </>
+        ) : error ? (
           <span className="field-error">{error}</span>
         ) : (
           <>
@@ -183,6 +205,13 @@ export function OutcomeBadge({
   if (outcome === "error") return <Badge tone="bad">Error</Badge>;
   if (outcome === "fail") return <Badge tone="bad">{failLabel}</Badge>;
   if (outcome === "uncertain") return <Badge tone="warn">Uncertain</Badge>;
+  if (outcome === "unscored") {
+    return (
+      <Badge tone="neutral" title="Thresholds are off for this check; only its probability is used.">
+        Off
+      </Badge>
+    );
+  }
   if (outcome === "pass") return <Badge tone="good">{passLabel}</Badge>;
   return (
     <Badge tone="neutral">
