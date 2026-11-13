@@ -152,12 +152,14 @@ try {
     .first()
     .fill("Is this an audio product?");
 
-  // Flipping a filter swaps the threshold labels, values, and colours.
+  // Flipping a filter swaps the threshold labels and colours, not the values.
   const filterThresholds = filterCard.locator(".mini-field");
+  await filterThresholds.nth(0).locator("input").fill("0.8");
   await filterCard.getByRole("button", { name: /Flip yes\/no/ }).click();
-  await expectThreshold(filterThresholds, "No at ≥", "0.7", "Yes at ≤", "0.3");
+  await expectThreshold(filterThresholds, "No at ≥", "0.8", "Yes at ≤", "0.3");
   await filterCard.getByRole("button", { name: /Flip yes\/no/ }).click();
-  await expectThreshold(filterThresholds, "Yes at ≥", "0.7", "No at ≤", "0.3");
+  await expectThreshold(filterThresholds, "Yes at ≥", "0.8", "No at ≤", "0.3");
+  await filterThresholds.nth(0).locator("input").fill("0.7");
 
   await appPage.getByRole("button", { name: "Run pre-screen" }).click();
   await appPage.getByText("Pre-screen complete.").waitFor({ timeout: 30_000 });
@@ -455,4 +457,15 @@ async function expectThreshold(fields, firstLabel, firstValue, secondLabel, seco
   assert.equal(await fields.nth(0).locator("input").inputValue(), firstValue);
   assert.match(await fields.nth(1).innerText(), new RegExp(secondLabel));
   assert.equal(await fields.nth(1).locator("input").inputValue(), secondValue);
+
+  const firstColor = await fields
+    .nth(0)
+    .locator("span")
+    .evaluate((element) => getComputedStyle(element).color);
+  const secondColor = await fields
+    .nth(1)
+    .locator("span")
+    .evaluate((element) => getComputedStyle(element).color);
+  assert.equal(firstColor, "rgb(4, 120, 87)", "the pass threshold is green");
+  assert.equal(secondColor, "rgb(185, 28, 28)", "the fail threshold is red");
 }

@@ -63,10 +63,6 @@ export function Field({
   );
 }
 
-function flippedThreshold(value: number): number {
-  return Math.round((1 - value) * 10_000) / 10_000;
-}
-
 export function ThresholdControl({
   yesThreshold,
   noThreshold,
@@ -79,69 +75,47 @@ export function ThresholdControl({
   onChange: (next: { yesThreshold: number; noThreshold: number }) => void;
 }) {
   const error = thresholdError(yesThreshold, noThreshold);
-  const yesBoundary = inverted ? flippedThreshold(yesThreshold) : yesThreshold;
-  const noBoundary = inverted ? flippedThreshold(noThreshold) : noThreshold;
-  const fields = inverted
-    ? [
-        {
-          key: "no",
-          label: "No at ≥",
-          value: noBoundary,
-          update: (value: number) =>
-            onChange({ yesThreshold, noThreshold: flippedThreshold(value) }),
-        },
-        {
-          key: "yes",
-          label: "Yes at ≤",
-          value: yesBoundary,
-          update: (value: number) =>
-            onChange({ yesThreshold: flippedThreshold(value), noThreshold }),
-        },
-      ]
-    : [
-        {
-          key: "yes",
-          label: "Yes at ≥",
-          value: yesThreshold,
-          update: (value: number) => onChange({ yesThreshold: value, noThreshold }),
-        },
-        {
-          key: "no",
-          label: "No at ≤",
-          value: noThreshold,
-          update: (value: number) => onChange({ yesThreshold, noThreshold: value }),
-        },
-      ];
+  const passLabel = inverted ? "No at ≥" : "Yes at ≥";
+  const failLabel = inverted ? "Yes at ≤" : "No at ≤";
 
   return (
     <div className="threshold-control">
       <div className="threshold-inputs">
-        {fields.map((field) => (
-          <label className={`mini-field mini-field--${field.key}`} key={field.key}>
-            <span>{field.label}</span>
-            <input
-              type="number"
-              min={0}
-              max={1}
-              step={0.05}
-              value={field.value}
-              onChange={(event) => field.update(Number(event.target.value))}
-            />
-          </label>
-        ))}
+        <label className="mini-field mini-field--pass">
+          <span>{passLabel}</span>
+          <input
+            type="number"
+            min={0}
+            max={1}
+            step={0.05}
+            value={yesThreshold}
+            onChange={(event) =>
+              onChange({ yesThreshold: Number(event.target.value), noThreshold })
+            }
+          />
+        </label>
+        <label className="mini-field mini-field--fail">
+          <span>{failLabel}</span>
+          <input
+            type="number"
+            min={0}
+            max={1}
+            step={0.05}
+            value={noThreshold}
+            onChange={(event) =>
+              onChange({ yesThreshold, noThreshold: Number(event.target.value) })
+            }
+          />
+        </label>
       </div>
       <div className="threshold-note">
         {error ? (
           <span className="field-error">{error}</span>
-        ) : inverted ? (
-          <>
-            Jev probabilities at or below {Math.round(yesBoundary * 100)}% count as Yes; at or
-            above {Math.round(noBoundary * 100)}% count as No; the gap is uncertain.
-          </>
         ) : (
           <>
-            Jev probabilities at or above {Math.round(yesBoundary * 100)}% count as Yes; at or
-            below {Math.round(noBoundary * 100)}% count as No; the gap is uncertain.
+            {inverted ? "No" : "Yes"} probabilities at or above{" "}
+            {Math.round(yesThreshold * 100)}% pass; at or below{" "}
+            {Math.round(noThreshold * 100)}% fail; the gap is uncertain.
           </>
         )}
       </div>

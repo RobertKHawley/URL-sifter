@@ -814,19 +814,19 @@ p {
   background: #fff;
 }
 
-.mini-field--yes > span {
+.mini-field--pass > span {
   color: var(--good);
 }
 
-.mini-field--yes input {
+.mini-field--pass input {
   border-color: #a7f3d0;
 }
 
-.mini-field--no > span {
+.mini-field--fail > span {
   color: var(--bad);
 }
 
-.mini-field--no input {
+.mini-field--fail input {
   border-color: #fecaca;
 }
 
