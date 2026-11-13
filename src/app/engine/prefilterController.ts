@@ -1,0 +1,197 @@
+import { isJevError, JevClient, JevError } from "../../api/jev";
+import { evaluateProbability, passesScreen } from "../../shared/decision";
+import type { NoulAnswer } from "../../shared/jev";
+import { buildFilterQuestionPlan } from "../../shared/questions";
+import type { CheckResult, PrefilterResult } from "../../shared/types";
+import { parseHttpUrl } from "../../shared/url";
+import { prefilterSignature } from "../model/signatures";
+import { filterIssues } from "../model/validation";
+import { logActivity } from "../state/activityLogStore";
+import { useWorkspaceStore } from "../state/workspaceStore";
+import { getApiKey } from "../storage/apiKey";
+
+let activeController: AbortController | null = null;
+
+export async function startPrefilter(): Promise<void> {
+  if (activeController) return;
+
+  const initial = useWorkspaceStore.getState();
+  const initialIssues = filterIssues({ ...initial });
+  if (!initial.dataset || initial.urlColumnIndex === null) {
+    logActivity({ level: "error", kind: "prefilter", message: "Choose a dataset and URL column first." });
+    return;
+  }
+  if (initialIssues.length > 0) {
+    logActivity({
+      level: "error",
+      kind: "prefilter",
+      message: "Fix the row filter configuration before pre-screening.",
+      detail: initialIssues.join("\n"),
+    });
+    return;
+  }
+
+  const needsJev = initial.filters.length > 0;
+  let apiKey: string | null = null;
+  if (needsJev) {
+    try {
+      apiKey = await getApiKey();
+    } catch (error) {
+      useWorkspaceStore.getState().finishPrefilter(
+        "error",
+        error instanceof Error ? error.message : "Could not unlock the API key.",
+      );
+      logActivity({
+        level: "error",
+        kind: "prefilter",
+        message: "Could not unlock the stored API key.",
+        detail: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    }
+    if (!apiKey) {
+      useWorkspaceStore.getState().finishPrefilter("error", "Add your TypeSafe API key in Settings.");
+      return;
+    }
+  }
+
+  const dataset = initial.dataset;
+  const rows = dataset.rows;
+  const columns = dataset.columns;
+  const urlColumnIndex = initial.urlColumnIndex;
+  const filters = initial.filters.map((filter) => ({ ...filter }));
+  const settings = { ...initial.settings };
+  const signature = prefilterSignature(initial);
+  const controller = new AbortController();
+  activeController = controller;
+
+  useWorkspaceStore.getState().startPrefilter(rows.length, signature);
+  logActivity({
+    level: "info",
+    kind: "prefilter",
+    message: `Pre-screening ${rows.length} rows${filters.length > 0 ? ` with ${filters.length} filter${filters.length === 1 ? "" : "s"}` : " for URL validity"}.`,
+  });
+
+  const client =
+    needsJev && apiKey
+      ? new JevClient({ apiKey, baseUrl: settings.baseUrl, model: settings.model })
+      : null;
+  const seenUrls = new Set<string>();
+  let sampleRequestLogged = false;
+
+  try {
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+      if (controller.signal.aborted) throw new JevError("aborted", "Pre-screening was paused.");
+      const row = rows[rowIndex] ?? [];
+      const urlValue = row[urlColumnIndex] ?? "";
+      const parsed = parseHttpUrl(urlValue);
+
+      if (!urlValue.trim()) {
+        commitRow(rowIndex, { status: "no_url", checks: {} });
+        continue;
+      }
+      if (!parsed) {
+        commitRow(rowIndex, {
+          status: "invalid_url",
+          checks: {},
+          error: "The URL column value is not an http(s) URL.",
+        });
+        continue;
+      }
+      if (initial.dedupeUrls && seenUrls.has(parsed.normalized)) {
+        commitRow(rowIndex, {
+          status: "duplicate_url",
+          checks: {},
+          error: "This normalized URL already appears in an earlier row.",
+        });
+        continue;
+      }
+      seenUrls.add(parsed.normalized);
+
+      if (filters.length === 0 || !client) {
+        commitRow(rowIndex, { status: "passed", checks: {} });
+        continue;
+      }
+
+      const plan = buildFilterQuestionPlan(filters, columns, row);
+      const result = await client.ask(plan.state, plan.questions, controller.signal);
+      const checks: Record<string, CheckResult> = {};
+
+      for (const [key, filter] of Object.entries(plan.keyToFilter)) {
+        const answer = result.response.answers[key] as NoulAnswer | undefined;
+        if (!answer || answer.type !== "noul") {
+          throw new JevError(
+            "invalid_response",
+            `TypeSafe did not return a probability for filter “${filter.label}”.`,
+          );
+        }
+        checks[filter.id] = evaluateProbability(answer.noul, filter);
+      }
+
+      const pass = Object.values(checks).every((check) =>
+        passesScreen(check.outcome, settings.onUncertain),
+      );
+      const prefilter: PrefilterResult = {
+        status: pass ? "passed" : "filtered",
+        checks,
+      };
+      commitRow(rowIndex, prefilter);
+
+      if (!sampleRequestLogged) {
+        sampleRequestLogged = true;
+        logActivity({
+          level: "info",
+          kind: "prefilter-sample",
+          message: "Sample row-filter request and response.",
+          request: result.request,
+          response: result.response,
+        });
+      }
+    }
+
+    useWorkspaceStore.getState().finishPrefilter("done");
+    const passed = useWorkspaceStore
+      .getState()
+      .rows.filter((rowState) => rowState.prefilter?.status === "passed").length;
+    logActivity({
+      level: "success",
+      kind: "prefilter",
+      message: `Pre-screening finished: ${passed} of ${rows.length} rows passed.`,
+    });
+  } catch (error) {
+    if (isAbort(error)) {
+      useWorkspaceStore.getState().finishPrefilter("cancelled");
+      logActivity({ level: "warning", kind: "prefilter", message: "Pre-screening paused." });
+    } else {
+      const message = error instanceof Error ? error.message : "Pre-screening failed.";
+      useWorkspaceStore.getState().finishPrefilter("error", message);
+      logActivity({
+        level: "error",
+        kind: "prefilter",
+        message,
+        detail: isJevError(error) && error.detail ? JSON.stringify(error.detail) : undefined,
+      });
+    }
+  } finally {
+    if (activeController === controller) activeController = null;
+  }
+}
+
+export function cancelPrefilter(): void {
+  activeController?.abort();
+}
+
+function commitRow(index: number, result: PrefilterResult): void {
+  useWorkspaceStore.getState().setPrefilterRow(index, result);
+}
+
+function isAbort(error: unknown): boolean {
+  return (
+    (error instanceof JevError && error.code === "aborted") ||
+    (error instanceof DOMException && error.name === "AbortError")
+  );
+}
+
+export function isPrefilterRunning(): boolean {
+  return activeController !== null;
+}

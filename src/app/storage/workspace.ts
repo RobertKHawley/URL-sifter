@@ -1,0 +1,39 @@
+import type { PersistedWorkspace, WorkspaceData } from "../../shared/types";
+import { WORKSPACE_RECORD_KEY, WORKSPACE_STORE } from "../../shared/constants";
+import { idbGet, idbPut } from "./db";
+
+export function toPersistedWorkspace(state: WorkspaceData, now = Date.now()): PersistedWorkspace {
+  return {
+    version: 1,
+    savedAt: now,
+    sourceText: state.sourceText,
+    urlColumnIndex: state.urlColumnIndex,
+    dedupeUrls: state.dedupeUrls,
+    filters: state.filters,
+    targets: state.targets,
+    checks: state.checks,
+    settings: state.settings,
+    rows: state.rows.map((row) => ({
+      ...row,
+      page: row.page
+        ? {
+            ...row.page,
+            previews: undefined,
+          }
+        : undefined,
+    })),
+    prefilter: state.prefilter,
+    run: state.run,
+    activeStep: state.activeStep,
+  };
+}
+
+export async function loadPersistedWorkspace(): Promise<PersistedWorkspace | null> {
+  const value = await idbGet<PersistedWorkspace>(WORKSPACE_STORE, WORKSPACE_RECORD_KEY);
+  if (!value || value.version !== 1 || typeof value.sourceText !== "string") return null;
+  return value;
+}
+
+export async function savePersistedWorkspace(state: WorkspaceData): Promise<void> {
+  await idbPut(WORKSPACE_STORE, WORKSPACE_RECORD_KEY, toPersistedWorkspace(state));
+}

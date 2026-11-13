@@ -1,0 +1,6 @@
+Title	Company	Location	Employment type	URL
+Senior Frontend Engineer	Northstar Labs	Austin, TX (on-site)	Full-time	http://localhost:8000/demo/site/job-a.html
+Staff Backend Engineer	Kestrel Data	Remote (US)	Full-time	http://localhost:8000/demo/site/job-b.html
+Platform Engineer	Meridian Systems	Hybrid (Berlin)	Full-time	http://localhost:8000/demo/site/job-c.html
+Product Designer	Northstar Labs	Remote (US)	Contract	http://localhost:8000/demo/site/job-d.html
+Senior Frontend Engineer (duplicate)	Northstar Labs	Austin, TX (on-site)	Full-time	http://localhost:8000/demo/site/job-a.html
