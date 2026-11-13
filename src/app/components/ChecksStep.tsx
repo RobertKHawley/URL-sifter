@@ -4,7 +4,15 @@ import { queueFromPrefilter } from "../model/status";
 import { hasPageResults, screeningIssues } from "../model/validation";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { LogicRuleEditor } from "./LogicRuleEditor";
-import { ActivityIcon, ListChecksIcon, PlayIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
+import {
+  ActivityIcon,
+  ListChecksIcon,
+  PlayIcon,
+  PlusIcon,
+  RefreshIcon,
+  TargetIcon,
+  TrashIcon,
+} from "./icons";
 import {
   Badge,
   Button,
@@ -225,14 +233,25 @@ export function ChecksStep({
                     />
                     <code>{check.ref}</code>
                   </div>
-                  <button
-                    className="icon-button"
-                    type="button"
-                    onClick={() => removeCheck(check.id)}
-                    aria-label={`Remove ${check.label}`}
-                  >
-                    <TrashIcon size={17} />
-                  </button>
+                  <div className="rule-actions">
+                    <Button
+                      size="sm"
+                      variant={check.inverted ? "primary" : "ghost"}
+                      onClick={() => updateCheck(check.id, { inverted: !check.inverted })}
+                      aria-pressed={Boolean(check.inverted)}
+                      title="Invert this check's yes/no result"
+                    >
+                      <RefreshIcon size={14} /> Flip yes/no
+                    </Button>
+                    <button
+                      className="icon-button"
+                      type="button"
+                      onClick={() => removeCheck(check.id)}
+                      aria-label={`Remove ${check.label}`}
+                    >
+                      <TrashIcon size={17} />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="form-grid form-grid--2">
@@ -267,6 +286,7 @@ export function ChecksStep({
                 <ThresholdControl
                   yesThreshold={check.yesThreshold}
                   noThreshold={check.noThreshold}
+                  inverted={check.inverted}
                   onChange={(next) => updateCheck(check.id, next)}
                 />
 

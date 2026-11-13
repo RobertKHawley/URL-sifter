@@ -100,6 +100,7 @@ function newCheck(index: number, checks: Check[]): Check {
     falseCriteria: "",
     yesThreshold: DEFAULT_YES_THRESHOLD,
     noThreshold: DEFAULT_NO_THRESHOLD,
+    inverted: false,
   };
 }
 

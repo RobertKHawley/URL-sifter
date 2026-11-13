@@ -814,6 +814,22 @@ p {
   background: #fff;
 }
 
+.mini-field--yes > span {
+  color: var(--good);
+}
+
+.mini-field--yes input {
+  border-color: #a7f3d0;
+}
+
+.mini-field--no > span {
+  color: var(--bad);
+}
+
+.mini-field--no input {
+  border-color: #fecaca;
+}
+
 .threshold-control {
   display: flex;
   align-items: flex-start;

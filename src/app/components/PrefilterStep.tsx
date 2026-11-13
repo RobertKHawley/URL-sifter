@@ -162,7 +162,6 @@ export function PrefilterStep({
                     <code>{filter.ref}</code>
                   </div>
                   <div className="rule-actions">
-                    {filter.inverted ? <Badge tone="warn">yes/no flipped</Badge> : null}
                     <Button
                       size="sm"
                       variant={filter.inverted ? "primary" : "ghost"}
@@ -170,6 +169,7 @@ export function PrefilterStep({
                         updateFilter(filter.id, { inverted: !filter.inverted })
                       }
                       disabled={running}
+                      aria-pressed={Boolean(filter.inverted)}
                       title="Invert this filter's yes/no result"
                     >
                       <RefreshIcon size={14} /> Flip yes/no
@@ -222,15 +222,9 @@ export function PrefilterStep({
                 <ThresholdControl
                   yesThreshold={filter.yesThreshold}
                   noThreshold={filter.noThreshold}
+                  inverted={filter.inverted}
                   onChange={(next) => updateFilter(filter.id, next)}
                 />
-
-                {filter.inverted ? (
-                  <p className="subtle">
-                    Yes/no is flipped: the stored probability is <code>1 - Jev's answer</code>, and
-                    the thresholds apply to the flipped value.
-                  </p>
-                ) : null}
 
                 <Details summary="Optional criteria for the yes and no cases">
                   <div className="form-grid form-grid--2">

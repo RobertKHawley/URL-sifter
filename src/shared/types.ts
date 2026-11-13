@@ -58,6 +58,7 @@ export interface Check {
   falseCriteria: string;
   yesThreshold: number;
   noThreshold: number;
+  inverted?: boolean;
 }
 
 export type Verdict = "yes" | "no" | "uncertain";

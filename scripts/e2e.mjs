@@ -151,6 +151,14 @@ try {
     .locator("textarea")
     .first()
     .fill("Is this an audio product?");
+
+  // Flipping a filter swaps the threshold labels, values, and colours.
+  const filterThresholds = filterCard.locator(".mini-field");
+  await filterCard.getByRole("button", { name: /Flip yes\/no/ }).click();
+  await expectThreshold(filterThresholds, "No at ≥", "0.7", "Yes at ≤", "0.3");
+  await filterCard.getByRole("button", { name: /Flip yes\/no/ }).click();
+  await expectThreshold(filterThresholds, "Yes at ≥", "0.7", "No at ≤", "0.3");
+
   await appPage.getByRole("button", { name: "Run pre-screen" }).click();
   await appPage.getByText("Pre-screen complete.").waitFor({ timeout: 30_000 });
   assert.equal(await appPage.locator('.stat-card:has-text("Passed") strong').textContent(), "3");
@@ -173,6 +181,14 @@ try {
     .locator("textarea")
     .first()
     .fill("Is this item in stock?");
+
+  // Page checks use the same inversion control as row filters.
+  const checkThresholds = checkCard.locator(".mini-field");
+  await checkCard.getByRole("button", { name: /Flip yes\/no/ }).click();
+  await expectThreshold(checkThresholds, "No at ≥", "0.7", "Yes at ≤", "0.3");
+  await checkCard.getByRole("button", { name: /Flip yes\/no/ }).click();
+  await expectThreshold(checkThresholds, "Yes at ≥", "0.7", "No at ≤", "0.3");
+
   await appPage.getByLabel("Page pass rule pass expression").fill("SUM() >= 0.9");
 
   // Save the whole screening configuration as a preset.
@@ -432,4 +448,11 @@ function acceptNextDialog(page) {
   page.once("dialog", (dialog) => {
     void dialog.accept();
   });
+}
+
+async function expectThreshold(fields, firstLabel, firstValue, secondLabel, secondValue) {
+  assert.match(await fields.nth(0).innerText(), new RegExp(firstLabel));
+  assert.equal(await fields.nth(0).locator("input").inputValue(), firstValue);
+  assert.match(await fields.nth(1).innerText(), new RegExp(secondLabel));
+  assert.equal(await fields.nth(1).locator("input").inputValue(), secondValue);
 }

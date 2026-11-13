@@ -290,16 +290,17 @@ export function ResultsStep() {
             on.
           </li>
           <li>
-            <code>Pre: … (p)</code> is the Jev probability that the row-filter answer is yes.{" "}
-            <code>Pre: … (verdict)</code> is the thresholded answer.
+            <code>Pre: … (p)</code> is the effective probability for the row filter, and{" "}
+            <code>Pre: … (verdict)</code> is its thresholded answer.
           </li>
           <li>
-            <code>Page: … (p)</code> and <code>Page: … (verdict)</code> are the same for page checks.
+            <code>Page: … (p)</code> and <code>Page: … (verdict)</code> are the same for page
+            checks.
           </li>
           <li>
             <code>__prefilter_rule</code> and <code>__page_rule</code> record the pass-rule result;
-            the matching <code>_pass</code> columns record the boolean decision. A flipped
-            pre-screen filter uses its effective probability, so <code>1 - Jev</code>.
+            the matching <code>_pass</code> columns record the boolean decision. A flipped filter or
+            check uses its effective probability, so <code>1 - Jev</code>.
           </li>
           <li>
             <code>__cache_status</code> shows whether the row reused a previously cached link

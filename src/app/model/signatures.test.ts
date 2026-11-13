@@ -94,6 +94,10 @@ describe("configuration signatures", () => {
     changedPageRule.pageRule.expression = "c1 > 0.8";
     expect(runSignature(changedPageRule)).not.toBe(runSignature(base));
 
+    const invertedCheck = makeWorkspace();
+    invertedCheck.checks[0].inverted = true;
+    expect(runSignature(invertedCheck)).not.toBe(runSignature(base));
+
     const reuse = makeWorkspace();
     reuse.reuseCachedLinks = true;
     expect(prefilterSignature(reuse)).not.toBe(prefilterSignature(base));

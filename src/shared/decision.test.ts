@@ -50,7 +50,7 @@ describe("decision helpers", () => {
     );
   });
 
-  it("flips the effective probability and verdict when a filter is inverted", () => {
+  it("flips the effective probability and verdict when a filter or check is inverted", () => {
     expect(
       evaluateProbability(0.1, {
         yesThreshold: 0.7,
@@ -70,6 +70,17 @@ describe("decision helpers", () => {
         inverted: true,
       }).outcome,
     ).toBe("fail");
+  });
+
+  it("applies inversion to page-check results before the pass rule", () => {
+    const invertedCheck = { yesThreshold: 0.7, noThreshold: 0.3, inverted: true };
+    const invertedYes = evaluateProbability(0.04, invertedCheck);
+    expect(invertedYes.probability).toBeCloseTo(0.96);
+    expect(invertedYes).toMatchObject({ verdict: "yes", outcome: "pass" });
+
+    const invertedNo = evaluateProbability(0.96, invertedCheck);
+    expect(invertedNo.probability).toBeCloseTo(0.04);
+    expect(invertedNo).toMatchObject({ verdict: "no", outcome: "fail" });
   });
 
   it("formats probabilities", () => {
