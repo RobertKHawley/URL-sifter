@@ -8,12 +8,12 @@ import {
   startScreening,
   stopScreening,
 } from "../engine/screeningController";
-import { formatLogicValue } from "../../shared/logic";
 import { activateTab } from "../engine/contentBridge";
 import { overallRowStatus, queueFromPrefilter } from "../model/status";
 import { runIsStale } from "../model/signatures";
 import { screeningIssues } from "../model/validation";
 import { useWorkspaceStore } from "../state/workspaceStore";
+import { ExpressionResults } from "./ExpressionResults";
 import {
   ActivityIcon,
   CheckIcon,
@@ -25,6 +25,11 @@ import {
   XIcon,
 } from "./icons";
 import { ActivityLog } from "./ActivityLog";
+import {
+  ColumnResizeHandle,
+  RowResizeHandle,
+  useResizableTable,
+} from "./tableResize";
 import {
   Badge,
   Button,
@@ -52,9 +57,11 @@ export function ScreenStep({
     rows,
     checks,
     targets,
+    pageExpressions,
     settings,
     setActiveStep,
   } = state;
+  const resizable = useResizableTable(5, state.sourceText);
 
   if (!dataset) {
     return (
@@ -80,7 +87,7 @@ export function ScreenStep({
             <h2>Ready when you are</h2>
             <p>
               The extension opens a dedicated runner tab, visits queued URLs in order, extracts
-              target text, and requires every enabled check plus your optional page pass rule. It
+              target text, and requires every enabled check plus every page expression. It
               pauses on a match, or keeps going when automatic continuation is enabled.
             </p>
           </div>
@@ -152,7 +159,10 @@ export function ScreenStep({
   const currentRow = run.currentRow ?? (run.status === "paused_match" ? run.lastMatchRow : undefined);
   const currentPage = currentRow !== undefined ? rows[currentRow]?.page : undefined;
   const matchPage = run.lastMatchRow !== undefined ? rows[run.lastMatchRow]?.page : undefined;
-  const canContinue = run.status === "paused_match" || run.status === "paused_user";
+  const canContinue =
+    run.status === "paused_match" ||
+    run.status === "paused_user" ||
+    run.status === "paused_blocked";
   const canRetry = run.status === "paused_error";
   const actionsDisabled = stale;
 
@@ -196,7 +206,8 @@ export function ScreenStep({
               onClick={() => void continueScreening()}
               disabled={actionsDisabled}
             >
-              <PlayIcon size={16} /> Continue screening
+              <PlayIcon size={16} />{" "}
+              {run.status === "paused_blocked" ? "Retry page" : "Continue screening"}
             </Button>
           ) : null}
           {canRetry ? (
@@ -227,9 +238,34 @@ export function ScreenStep({
           title="Configuration changed since this run started"
           action={<Button onClick={() => setActiveStep("checks")}>Open page checks</Button>}
         >
-          Targets, checks, pass rules, thresholds, filters, the cache policy, or the model changed.
+          Targets, checks, expressions, thresholds, filters, the cache policy, or the model changed.
           Start a new run to use the new configuration; the current results still reflect the
           configuration used to produce them.
+        </Callout>
+      ) : null}
+
+      {run.status === "paused_blocked" && run.interruption ? (
+        <Callout
+          tone="warning"
+          title="Site interruption detected"
+          action={
+            <div className="button-row">
+              <Button onClick={() => void continueScreening()} disabled={actionsDisabled}>
+                <RefreshIcon size={16} /> Retry page
+              </Button>
+              {run.runnerTabId !== undefined ? (
+                <Button variant="ghost" onClick={() => void activateTab(run.runnerTabId!)}>
+                  <ExternalIcon size={16} /> Open runner tab
+                </Button>
+              ) : null}
+            </div>
+          }
+        >
+          <p>{run.interruption.message}</p>
+          <p className="subtle">
+            The run is paused so a rate limit can pass or you can complete a robot check. Resolve
+            it in the runner tab, then retry; the page and its text extraction will run again.
+          </p>
         </Callout>
       ) : null}
 
@@ -269,7 +305,7 @@ export function ScreenStep({
               </Button>
             </div>
           </div>
-          <PageChecks page={matchPage} checks={checks} />
+          <PageChecks page={matchPage} checks={checks} expressions={pageExpressions} />
           <PageExtractions page={matchPage} targets={targets} />
         </Card>
       ) : null}
@@ -307,7 +343,7 @@ export function ScreenStep({
           {currentPage.status === "visiting" ? (
             <div className="subtle-panel">Extracting text and running checks…</div>
           ) : (
-            <PageChecks page={currentPage} checks={checks} />
+            <PageChecks page={currentPage} checks={checks} expressions={pageExpressions} />
           )}
         </Card>
       ) : null}
@@ -325,14 +361,34 @@ export function ScreenStep({
           <Badge>{run.queue.length.toLocaleString()} queued</Badge>
         </div>
         <div className="table-scroll table-scroll--tall">
-          <table className="data-table queue-table">
+          <table
+            ref={resizable.tableRef}
+            style={resizable.tableStyle}
+            className="data-table queue-table data-table--resizable"
+          >
+            {resizable.colgroup}
             <thead>
               <tr>
-                <th className="row-number">#</th>
-                <th>Row</th>
-                <th>URL</th>
-                <th>Status</th>
-                <th>Checks</th>
+                <th className="row-number">
+                  #
+                  <ColumnResizeHandle index={0} onStart={resizable.startColumnResize} />
+                </th>
+                <th>
+                  Row
+                  <ColumnResizeHandle index={1} onStart={resizable.startColumnResize} />
+                </th>
+                <th>
+                  URL
+                  <ColumnResizeHandle index={2} onStart={resizable.startColumnResize} />
+                </th>
+                <th>
+                  Status
+                  <ColumnResizeHandle index={3} onStart={resizable.startColumnResize} />
+                </th>
+                <th>
+                  Checks
+                  <ColumnResizeHandle index={4} onStart={resizable.startColumnResize} />
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -341,8 +397,20 @@ export function ScreenStep({
                 const rowStatus = overallRowStatus(rowState);
                 const isCurrent = run.currentRow === rowIndex;
                 return (
-                  <tr key={rowIndex} className={isCurrent ? "current-row" : ""}>
-                    <td className="row-number">{queueStart + offset + 1}</td>
+                  <tr
+                    key={rowIndex}
+                    style={resizable.rowStyle(rowIndex)}
+                    className={`${isCurrent ? "current-row" : ""} ${resizable.rowClassName(
+                      rowIndex,
+                    )}`.trim()}
+                  >
+                    <td className="row-number">
+                      {queueStart + offset + 1}
+                      <RowResizeHandle
+                        rowKey={rowIndex}
+                        onStart={resizable.startRowResize}
+                      />
+                    </td>
                     <td>{(rowIndex + 1).toLocaleString()}</td>
                     <td className="url-cell">{rowState?.page?.visitedUrl || rowUrlFromData(dataset, state.urlColumnIndex, rowIndex)}</td>
                     <td>
@@ -355,29 +423,37 @@ export function ScreenStep({
                     <td>
                       <div className="mini-checks">
                         {rowState?.page
-                          ? checks.map((check) => {
-                              const result = rowState.page?.checks[check.id];
-                              return (
-                                <Badge
-                                  key={check.id}
-                                  tone={
-                                    !result
-                                      ? "neutral"
-                                      : result.outcome === "pass"
-                                        ? "good"
-                                        : result.outcome === "fail"
-                                          ? "bad"
-                                          : result.outcome === "uncertain"
-                                            ? "warn"
-                                            : result.outcome === "unscored"
-                                              ? "neutral"
-                                              : "bad"
-                                  }
-                                >
-                                  {check.label}
-                                </Badge>
+                          ? (() => {
+                              const visibleChecks = checks.filter((check) => {
+                                const result = rowState.page?.checks[check.id];
+                                return result && result.outcome !== "unscored";
+                              });
+                              return visibleChecks.length > 0 ? (
+                                visibleChecks.map((check) => {
+                                  const result = rowState.page?.checks[check.id];
+                                  return (
+                                    <Badge
+                                      key={check.id}
+                                      tone={
+                                        !result
+                                          ? "neutral"
+                                          : result.outcome === "pass"
+                                            ? "good"
+                                            : result.outcome === "fail"
+                                              ? "bad"
+                                              : result.outcome === "uncertain"
+                                                ? "warn"
+                                                : "bad"
+                                      }
+                                    >
+                                      {check.label}
+                                    </Badge>
+                                  );
+                                })
+                              ) : (
+                                <span className="subtle">—</span>
                               );
-                            })
+                            })()
                           : <span className="subtle">—</span>}
                       </div>
                     </td>
@@ -425,9 +501,11 @@ export function ScreenStep({
 function PageChecks({
   page,
   checks,
+  expressions,
 }: {
   page: PageResult;
   checks: WorkspaceData["checks"];
+  expressions: WorkspaceData["pageExpressions"];
 }) {
   if (Object.keys(page.checks).length === 0) {
     return <div className="subtle-panel">No check results yet.</div>;
@@ -436,19 +514,13 @@ function PageChecks({
     <div className="check-results">
       {page.cached ? <Badge tone="info">cached outcome</Badge> : null}
       {page.manualSkip ? <Badge tone="warn">skipped manually</Badge> : null}
-      {page.rule ? (
-        <div className="check-result">
-          <div>
-            <strong>Pass rule</strong>
-            <span className="subtle">
-              {formatLogicValue(page.rule)}
-              {page.rule.kind === "score" ? ` · threshold ${page.rule.threshold}` : ""}
-            </span>
-          </div>
-          <Badge tone={page.rule.passed ? "good" : "bad"}>
-            {page.rule.passed ? "pass" : "fail"}
-          </Badge>
-        </div>
+      {expressions.length > 0 || page.rule ? (
+        <ExpressionResults
+          expressions={expressions}
+          rules={page.rules}
+          legacyRule={page.rule}
+          layout="stack"
+        />
       ) : null}
       {checks.map((check) => {
         const result = page.checks[check.id];
@@ -482,7 +554,7 @@ function PageExtractions({
   const entries = Object.entries(page.extractions);
   if (entries.length === 0 && !page.previews) return null;
   return (
-    <Details summary="Extraction details and previews">
+    <Details summary="Extraction details and full text">
       <div className="extraction-grid">
         {entries.map(([key, extraction]) => {
           const target = targets.find((item) => item.id === key);
@@ -496,7 +568,11 @@ function PageExtractions({
                 <span className="subtle">{extraction.chars.toLocaleString()} chars</span>
                 {extraction.truncated ? <Badge tone="warn">truncated</Badge> : null}
               </div>
-              {extraction.selector ? <code className="selector-code">{extraction.selector}</code> : null}
+              {extraction.selectors?.length ? (
+                <code className="selector-code">{extraction.selectors.join("\n")}</code>
+              ) : extraction.selector ? (
+                <code className="selector-code">{extraction.selector}</code>
+              ) : null}
               {extraction.note ? <p className="subtle">{extraction.note}</p> : null}
             </div>
           );
@@ -530,6 +606,8 @@ function runStatus(status: RunStatus): {
       return { label: "Match found", tone: "good" };
     case "paused_error":
       return { label: "Paused on error", tone: "bad" };
+    case "paused_blocked":
+      return { label: "Site interrupted", tone: "warn" };
     case "paused_user":
       return { label: "Paused", tone: "warn" };
     case "finished":
@@ -549,6 +627,8 @@ function runHeadline(status: RunStatus, currentPage?: PageResult, matchPage?: Pa
       return matchPage?.pageTitle || "A page matched";
     case "paused_error":
       return "The run needs attention";
+    case "paused_blocked":
+      return "The site interrupted the visit";
     case "paused_user":
       return "Screening paused";
     case "finished":
@@ -568,6 +648,8 @@ function runDescription(status: RunStatus, error?: string): string {
       return "Review the page, then continue the queue whenever you are ready.";
     case "paused_error":
       return error || "Retry the current page after fixing the problem.";
+    case "paused_blocked":
+      return "Wait for a rate limit to pass or complete a robot check in the runner tab, then retry the page.";
     case "paused_user":
       return "Continue when you are ready. The current page will be retried if it was interrupted.";
     case "finished":

@@ -75,7 +75,7 @@ describe("decision helpers", () => {
     ).toBe("fail");
   });
 
-  it("applies inversion to page-check results before the pass rule", () => {
+  it("applies inversion to page-check results before expressions", () => {
     const invertedCheck = { yesThreshold: 0.7, noThreshold: 0.3, inverted: true };
     const invertedYes = evaluateProbability(0.04, invertedCheck);
     expect(invertedYes.probability).toBeCloseTo(0.96);

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "URL Sifter",
   "version": "0.1.0",
-  "description": "Screen URLs with Jev judgments, cached selectors, linked pass rules, and reusable presets.",
+  "description": "Screen URLs with Jev judgments, cached selectors, named expressions, and reusable presets.",
   "permissions": [
     "storage",
     "tabs",

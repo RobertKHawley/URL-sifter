@@ -1,6 +1,7 @@
 import { formatProbability, resultVerdictLabel } from "../../shared/decision";
+import { isRuleFilter } from "../../shared/filterRule";
 import { formatLogicValue } from "../../shared/logic";
-import type { WorkspaceData } from "../../shared/types";
+import type { LogicEvaluation, LogicExpression, WorkspaceData } from "../../shared/types";
 import { overallRowStatus, rowUrl } from "../model/status";
 import { prefilterSignature, runSignature } from "../model/signatures";
 
@@ -27,6 +28,10 @@ export function buildExportTable(data: WorkspaceData): ExportTable {
     { header: "__visited_url", value: (index) => data.rows[index]?.page?.visitedUrl ?? "" },
     { header: "__page_title", value: (index) => data.rows[index]?.page?.pageTitle ?? "" },
     {
+      header: "__page_text",
+      value: (index) => data.rows[index]?.page?.previews?.page ?? "",
+    },
+    {
       header: "__cache_status",
       value: (index) =>
         data.rows[index]?.cachedLink?.status ??
@@ -41,31 +46,39 @@ export function buildExportTable(data: WorkspaceData): ExportTable {
     },
     {
       header: "__prefilter_rule",
-      value: (index) => {
-        const rule = data.rows[index]?.prefilter?.rule;
-        return rule ? formatLogicValue(rule) : "";
-      },
+      value: (index) =>
+        expressionSummary(
+          data.prefilterExpressions,
+          data.rows[index]?.prefilter?.rules,
+          data.rows[index]?.prefilter?.rule,
+        ),
     },
     {
       header: "__prefilter_rule_pass",
-      value: (index) => {
-        const rule = data.rows[index]?.prefilter?.rule;
-        return rule ? String(rule.passed) : "";
-      },
+      value: (index) =>
+        expressionSummaryPass(
+          data.prefilterExpressions,
+          data.rows[index]?.prefilter?.rules,
+          data.rows[index]?.prefilter?.rule,
+        ),
     },
     {
       header: "__page_rule",
-      value: (index) => {
-        const rule = data.rows[index]?.page?.rule;
-        return rule ? formatLogicValue(rule) : "";
-      },
+      value: (index) =>
+        expressionSummary(
+          data.pageExpressions,
+          data.rows[index]?.page?.rules,
+          data.rows[index]?.page?.rule,
+        ),
     },
     {
       header: "__page_rule_pass",
-      value: (index) => {
-        const rule = data.rows[index]?.page?.rule;
-        return rule ? String(rule.passed) : "";
-      },
+      value: (index) =>
+        expressionSummaryPass(
+          data.pageExpressions,
+          data.rows[index]?.page?.rules,
+          data.rows[index]?.page?.rule,
+        ),
     },
     {
       header: "__note",
@@ -81,14 +94,35 @@ export function buildExportTable(data: WorkspaceData): ExportTable {
   ];
 
   for (const filter of data.filters) {
+    const rule = isRuleFilter(filter);
     extraColumns.push({
-      header: `Pre: ${filter.label} (p)`,
-      value: (index) => formatProbability(data.rows[index]?.prefilter?.checks[filter.id]?.probability),
+      header: `Pre: ${filter.label} (${rule ? "value" : "p"})`,
+      value: (index) => {
+        const result = data.rows[index]?.prefilter?.checks[filter.id];
+        return rule ? (result?.value ?? "") : formatProbability(result?.probability);
+      },
     });
     extraColumns.push({
       header: `Pre: ${filter.label} (verdict)`,
       value: (index) =>
         resultVerdictLabel(data.rows[index]?.prefilter?.checks[filter.id], filter.inverted),
+    });
+  }
+
+  for (const expression of data.prefilterExpressions) {
+    extraColumns.push({
+      header: `Pre rule: ${expression.name}`,
+      value: (index) => {
+        const evaluation = data.rows[index]?.prefilter?.rules?.[expression.id];
+        return evaluation ? formatLogicValue(evaluation) : "";
+      },
+    });
+    extraColumns.push({
+      header: `Pre rule: ${expression.name} (pass)`,
+      value: (index) => {
+        const evaluation = data.rows[index]?.prefilter?.rules?.[expression.id];
+        return evaluation ? String(evaluation.passed) : "";
+      },
     });
   }
 
@@ -104,10 +138,32 @@ export function buildExportTable(data: WorkspaceData): ExportTable {
     });
   }
 
+  for (const expression of data.pageExpressions) {
+    extraColumns.push({
+      header: `Page rule: ${expression.name}`,
+      value: (index) => {
+        const evaluation = data.rows[index]?.page?.rules?.[expression.id];
+        return evaluation ? formatLogicValue(evaluation) : "";
+      },
+    });
+    extraColumns.push({
+      header: `Page rule: ${expression.name} (pass)`,
+      value: (index) => {
+        const evaluation = data.rows[index]?.page?.rules?.[expression.id];
+        return evaluation ? String(evaluation.passed) : "";
+      },
+    });
+  }
+
   for (const target of data.targets) {
     extraColumns.push({
       header: `Target: ${target.name} (selector)`,
-      value: (index) => data.rows[index]?.page?.extractions[target.id]?.selector ?? "",
+      value: (index) => {
+        const extraction = data.rows[index]?.page?.extractions[target.id];
+        return extraction?.selectors?.length
+          ? extraction.selectors.join(" | ")
+          : (extraction?.selector ?? "");
+      },
     });
     extraColumns.push({
       header: `Target: ${target.name} (source)`,
@@ -119,6 +175,10 @@ export function buildExportTable(data: WorkspaceData): ExportTable {
         const chars = data.rows[index]?.page?.extractions[target.id]?.chars;
         return chars === undefined ? "" : String(chars);
       },
+    });
+    extraColumns.push({
+      header: `Target: ${target.name} (text)`,
+      value: (index) => data.rows[index]?.page?.previews?.[target.id] ?? "",
     });
   }
 
@@ -139,6 +199,11 @@ export function toTsv(table: ExportTable): string {
   return `${lines.join("\n")}\n`;
 }
 
+export function toCsv(table: ExportTable): string {
+  const lines = [table.headers, ...table.rows].map((row) => row.map(escapeCsvCell).join(","));
+  return `${lines.join("\n")}\n`;
+}
+
 export function buildJsonExport(data: WorkspaceData): string {
   const columns = data.dataset?.columns ?? [];
   return JSON.stringify(
@@ -149,8 +214,8 @@ export function buildJsonExport(data: WorkspaceData): string {
       prefilterSignature: data.dataset ? prefilterSignature(data) : null,
       runSignature: data.dataset ? runSignature(data) : null,
       columns,
-      prefilterRule: data.prefilterRule,
-      pageRule: data.pageRule,
+      prefilterExpressions: data.prefilterExpressions,
+      pageExpressions: data.pageExpressions,
       reuseCachedLinks: data.reuseCachedLinks,
       rows:
         data.dataset?.rows.map((cells, index) => ({
@@ -158,9 +223,7 @@ export function buildJsonExport(data: WorkspaceData): string {
           data: Object.fromEntries(columns.map((column, columnIndex) => [column, cells[columnIndex] ?? ""])),
           status: overallRowStatus(data.rows[index]).key,
           prefilter: data.rows[index]?.prefilter ?? null,
-          page: data.rows[index]?.page
-            ? { ...data.rows[index].page, previews: undefined }
-            : null,
+          page: data.rows[index]?.page ?? null,
         })) ?? [],
       filters: data.filters,
       targets: data.targets,
@@ -172,6 +235,30 @@ export function buildJsonExport(data: WorkspaceData): string {
     null,
     2,
   );
+}
+
+function expressionSummary(
+  expressions: LogicExpression[],
+  rules: Record<string, LogicEvaluation> | undefined,
+  legacyRule: LogicEvaluation | undefined,
+): string {
+  const lines = expressions.flatMap((expression) => {
+    const evaluation = rules?.[expression.id];
+    return evaluation ? [`${expression.name}: ${formatLogicValue(evaluation)}`] : [];
+  });
+  if (lines.length > 0) return lines.join("; ");
+  return legacyRule ? formatLogicValue(legacyRule) : "";
+}
+
+function expressionSummaryPass(
+  expressions: LogicExpression[],
+  rules: Record<string, LogicEvaluation> | undefined,
+  legacyRule: LogicEvaluation | undefined,
+): string {
+  if (expressions.length === 0) return legacyRule ? String(legacyRule.passed) : "";
+  const evaluations = expressions.map((expression) => rules?.[expression.id]);
+  if (evaluations.some((evaluation) => evaluation === undefined)) return "";
+  return String(evaluations.every((evaluation) => evaluation!.passed));
 }
 
 function uniqueHeaders(headers: string[]): string[] {
@@ -187,5 +274,10 @@ function uniqueHeaders(headers: string[]): string[] {
 
 function escapeTsvCell(value: string): string {
   if (!/[\t\n\r"]/.test(value)) return value;
+  return `"${value.replace(/"/g, '""')}"`;
+}
+
+function escapeCsvCell(value: string): string {
+  if (!/[,\n\r"]/.test(value)) return value;
   return `"${value.replace(/"/g, '""')}"`;
 }

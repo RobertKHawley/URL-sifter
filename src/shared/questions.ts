@@ -1,10 +1,13 @@
 import type {
   CandidateSummary,
   Check,
+  ContextEntry,
   Filter,
   TargetSpec,
 } from "./types";
 import type { JevQuestions, NoulQuestion } from "./jev";
+import { withResolvedQuestionContext } from "./context";
+import { isJevFilter } from "./filterRule";
 
 export interface FilterQuestionPlan {
   state: unknown;
@@ -13,10 +16,11 @@ export interface FilterQuestionPlan {
 }
 
 export function buildFilterQuestionPlan(
-  filters: Filter[],
+  allFilters: Filter[],
   columns: string[],
   row: string[],
 ): FilterQuestionPlan {
+  const filters = allFilters.filter(isJevFilter);
   const rowObject = Object.fromEntries(columns.map((column, index) => [column, row[index] ?? ""]));
   const includeWholeRow = filters.some((filter) => filter.columnIndex < 0);
   const referencedColumns = [...new Set(filters.map((filter) => filter.columnIndex).filter((index) => index >= 0))];
@@ -32,9 +36,14 @@ export function buildFilterQuestionPlan(
   filters.forEach((filter, index) => {
     const key = `filter_${index}`;
     const field = columns[filter.columnIndex];
+    const context = filter.context?.trim();
     const instructions =
-      filter.columnIndex >= 0 && field
-        ? { question: filter.question, field }
+      context || (filter.columnIndex >= 0 && field)
+        ? {
+            question: filter.question,
+            ...(filter.columnIndex >= 0 && field ? { field } : {}),
+            ...(context ? { context } : {}),
+          }
         : filter.question;
 
     const question: NoulQuestion = {
@@ -64,6 +73,38 @@ export interface CheckQuestionPlan {
   keyToCheck: Record<string, Check>;
 }
 
+export interface ResolvedCheckGroup {
+  targetKey: string;
+  context: string;
+  checks: Check[];
+}
+
+/**
+ * Group page checks by the extracted text they judge and their effective
+ * context. Identical pairs share one Jev request; different groups can run in
+ * parallel.
+ */
+export function groupChecksByPageContext(
+  checks: Check[],
+  texts: Record<string, string>,
+  contexts: ContextEntry[],
+): ResolvedCheckGroup[] {
+  const groups = new Map<string, ResolvedCheckGroup>();
+  for (const check of checks) {
+    const targetKey = texts[check.targetId] !== undefined ? check.targetId : "page";
+    const resolved = withResolvedQuestionContext(check, contexts);
+    const key = `${targetKey}\u0000${resolved.context}`;
+    const group = groups.get(key) ?? {
+      targetKey,
+      context: resolved.context,
+      checks: [],
+    };
+    group.checks.push(resolved);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
 export function buildCheckQuestionPlan(
   checks: Check[],
   target: { name: string; description: string },
@@ -75,9 +116,12 @@ export function buildCheckQuestionPlan(
 
   checks.forEach((check, index) => {
     const key = `check_${index}`;
+    const context = check.context?.trim();
     const question: NoulQuestion = {
       type: "noul",
-      instructions: check.question,
+      instructions: context
+        ? { question: check.question, context }
+        : check.question,
     };
     if (check.trueCriteria.trim() && check.falseCriteria.trim()) {
       question.criteria = {

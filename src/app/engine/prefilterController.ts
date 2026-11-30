@@ -1,15 +1,20 @@
 import { isJevError, JevClient, JevError } from "../../api/jev";
+import { withResolvedQuestionContext } from "../../shared/context";
 import { evaluateProbability, passesScreen } from "../../shared/decision";
+import { evaluateFilterRule, isJevFilter } from "../../shared/filterRule";
 import type { NoulAnswer } from "../../shared/jev";
 import {
-  compileLogic,
+  allExpressionsPassed,
+  compileLogicExpressions,
   enabledChecksPassed,
-  evaluateCompiledLogic,
+  evaluateCompiledLogicExpressions,
 } from "../../shared/logic";
+import type { LogicRefValue } from "../../shared/logic";
 import { buildFilterQuestionPlan } from "../../shared/questions";
 import type { CheckResult, PrefilterResult } from "../../shared/types";
 import { parseHttpUrl } from "../../shared/url";
 import { prefilterSignature } from "../model/signatures";
+import { hasPrefilterConditions } from "../model/status";
 import { prefilterIssues } from "../model/validation";
 import { logActivity } from "../state/activityLogStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
@@ -37,7 +42,22 @@ export async function startPrefilter(): Promise<void> {
     return;
   }
 
-  const needsJev = initial.filters.length > 0;
+  if (!hasPrefilterConditions(initial)) {
+    const store = useWorkspaceStore.getState();
+    store.startPrefilter(initial.dataset.rows.length, prefilterSignature(initial));
+    for (let index = 0; index < initial.dataset.rows.length; index += 1) {
+      store.setPrefilterRow(index, { status: "passed", checks: {} });
+    }
+    store.finishPrefilter("done");
+    logActivity({
+      level: "info",
+      kind: "prefilter",
+      message: "No pre-screen conditions; rows were passed through without row validation.",
+    });
+    return;
+  }
+
+  const needsJev = initial.filters.some(isJevFilter);
   let apiKey: string | null = null;
   if (needsJev) {
     try {
@@ -65,11 +85,16 @@ export async function startPrefilter(): Promise<void> {
   const rows = dataset.rows;
   const columns = dataset.columns;
   const urlColumnIndex = initial.urlColumnIndex;
-  const filters = initial.filters.map((filter) => ({ ...filter }));
+  const filters = initial.filters.map((filter) =>
+    withResolvedQuestionContext({ ...filter }, initial.contexts ?? []),
+  );
+  const jevFilters = filters.filter(isJevFilter);
   const settings = { ...initial.settings };
-  const prefilterRule = { ...initial.prefilterRule };
-  const ruleProgram = compileLogic(
-    prefilterRule.expression,
+  const prefilterExpressions = initial.prefilterExpressions.map((expression) => ({
+    ...expression,
+  }));
+  const expressionPrograms = compileLogicExpressions(
+    prefilterExpressions,
     filters.map((filter) => filter.ref),
   );
   const reuseCachedLinks = initial.reuseCachedLinks;
@@ -148,28 +173,41 @@ export async function startPrefilter(): Promise<void> {
         }
       }
 
-      if (filters.length === 0 || !client) {
-        commitRow(rowIndex, { status: "passed", checks: {} });
-        continue;
-      }
-
-      const plan = buildFilterQuestionPlan(filters, columns, row);
-      const result = await client.ask(plan.state, plan.questions, controller.signal);
       const checks: Record<string, CheckResult> = {};
-
-      for (const [key, filter] of Object.entries(plan.keyToFilter)) {
-        const answer = result.response.answers[key] as NoulAnswer | undefined;
-        if (!answer || answer.type !== "noul") {
-          throw new JevError(
-            "invalid_response",
-            `TypeSafe did not return a probability for filter “${filter.label}”.`,
-          );
+      for (const filter of filters) {
+        if (!isJevFilter(filter)) {
+          checks[filter.id] = evaluateFilterRule(filter, row, columns);
         }
-        checks[filter.id] = evaluateProbability(answer.noul, filter);
       }
 
-      const refValues = filters.map((filter) => {
+      let sampleResult: { request: unknown; response: unknown } | null = null;
+      if (jevFilters.length > 0) {
+        if (!client) throw new JevError("config", "TypeSafe is not configured.");
+        const plan = buildFilterQuestionPlan(jevFilters, columns, row);
+        const result = await client.ask(plan.state, plan.questions, controller.signal);
+        for (const [key, filter] of Object.entries(plan.keyToFilter)) {
+          const answer = result.response.answers[key] as NoulAnswer | undefined;
+          if (!answer || answer.type !== "noul") {
+            throw new JevError(
+              "invalid_response",
+              `TypeSafe did not return a probability for filter “${filter.label}”.`,
+            );
+          }
+          checks[filter.id] = evaluateProbability(answer.noul, filter);
+        }
+        sampleResult = { request: result.request, response: result.response };
+      }
+
+      const refValues: LogicRefValue[] = filters.map((filter) => {
         const check = checks[filter.id];
+        if (!isJevFilter(filter)) {
+          return {
+            ref: filter.ref,
+            score: check?.probability ?? 0,
+            passed: check?.outcome === "pass",
+            enabled: true,
+          };
+        }
         const enabled = filter.thresholdsEnabled !== false;
         return {
           ref: filter.ref,
@@ -178,19 +216,15 @@ export async function startPrefilter(): Promise<void> {
           enabled,
         };
       });
-      const evaluation = evaluateCompiledLogic(
-        ruleProgram,
-        refValues,
-        prefilterRule.scoreThreshold,
-      );
+      const evaluations = evaluateCompiledLogicExpressions(expressionPrograms, refValues);
       const filtersPassed = enabledChecksPassed(refValues);
-      const passed = filtersPassed && evaluation.passed;
-      const prefilter: PrefilterResult = {
+      const expressionsPassed = allExpressionsPassed(prefilterExpressions, evaluations);
+      const passed = filtersPassed && expressionsPassed;
+      commitRow(rowIndex, {
         status: passed ? "passed" : "filtered",
         checks,
-        rule: evaluation,
-      };
-      commitRow(rowIndex, prefilter);
+        rules: evaluations,
+      });
       if (!passed) {
         await putCachedLink({
           url: parsed.normalized,
@@ -198,14 +232,14 @@ export async function startPrefilter(): Promise<void> {
         }).catch(() => undefined);
       }
 
-      if (!sampleRequestLogged) {
+      if (sampleResult && !sampleRequestLogged) {
         sampleRequestLogged = true;
         logActivity({
           level: "info",
           kind: "prefilter-sample",
           message: "Sample row-filter request and response.",
-          request: result.request,
-          response: result.response,
+          request: sampleResult.request,
+          response: sampleResult.response,
         });
       }
     }

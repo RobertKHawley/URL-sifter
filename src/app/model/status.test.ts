@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../../shared/constants";
-import type { RowState, WorkspaceData } from "../../shared/types";
+import type { Filter, RowState, WorkspaceData } from "../../shared/types";
 import {
   overallRowStatus,
   queueFromPrefilter,
@@ -11,7 +11,20 @@ function row(overrides: RowState): RowState {
   return overrides;
 }
 
-function makeWorkspace(rows: RowState[]): WorkspaceData {
+const gateFilter: Filter = {
+  id: "filter_1",
+  ref: "f1",
+  label: "Gate",
+  columnIndex: 0,
+  columnName: "URL",
+  question: "Is this a valid row?",
+  trueCriteria: "",
+  falseCriteria: "",
+  yesThreshold: 0.7,
+  noThreshold: 0.3,
+};
+
+function makeWorkspace(rows: RowState[], withFilter = true): WorkspaceData {
   const count = rows.length;
   return {
     sourceText: "x",
@@ -21,11 +34,12 @@ function makeWorkspace(rows: RowState[]): WorkspaceData {
     },
     urlColumnIndex: 0,
     dedupeUrls: true,
-    filters: [],
+    filters: withFilter ? [gateFilter] : [],
     targets: [],
     checks: [],
-    prefilterRule: { expression: "", scoreThreshold: 1 },
-    pageRule: { expression: "", scoreThreshold: 1 },
+    contexts: [],
+    prefilterExpressions: [],
+    pageExpressions: [],
     reuseCachedLinks: false,
     settings: { ...DEFAULT_SETTINGS },
     rows,
@@ -65,6 +79,11 @@ describe("row status", () => {
         page: { status: "matched", checks: {}, extractions: {} },
       }).key,
     ).toBe("matched");
+    expect(
+      overallRowStatus({
+        page: { status: "matched", checks: {}, extractions: {} },
+      }).key,
+    ).toBe("matched");
   });
 });
 
@@ -82,6 +101,30 @@ describe("queue and summary", () => {
 
   it("counts outcomes", () => {
     expect(summaryCounts(workspace)).toEqual({
+      total: 4,
+      passed: 3,
+      visited: 2,
+      matched: 1,
+      skipped: 1,
+      errors: 0,
+      queued: 0,
+      notQueued: 1,
+    });
+  });
+
+  it("queues and counts every row when there are no prefilter conditions", () => {
+    const noConditions = makeWorkspace(
+      [
+        row({ page: { status: "matched", checks: {}, extractions: {} } }),
+        row({ page: { status: "skipped", checks: {}, extractions: {} } }),
+        row({}),
+        row({}),
+      ],
+      false,
+    );
+    noConditions.dataset!.rows[3] = [""];
+    expect(queueFromPrefilter(noConditions)).toEqual([0, 1, 2]);
+    expect(summaryCounts(noConditions)).toEqual({
       total: 4,
       passed: 3,
       visited: 2,

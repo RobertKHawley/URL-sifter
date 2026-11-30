@@ -50,8 +50,13 @@ function makeWorkspace(): WorkspaceData {
         noThreshold: 0.3,
       },
     ],
-    prefilterRule: { expression: "", scoreThreshold: 1 },
-    pageRule: { expression: "", scoreThreshold: 1 },
+    contexts: [],
+    prefilterExpressions: [
+      { id: "pe1", name: "Audio gate", expression: "", scoreThreshold: 0 },
+    ],
+    pageExpressions: [
+      { id: "pe2", name: "Stock gate", expression: "", scoreThreshold: 0 },
+    ],
     reuseCachedLinks: false,
     settings: { ...DEFAULT_SETTINGS },
     rows: [{}],
@@ -80,19 +85,23 @@ describe("configuration signatures", () => {
     expect(runSignature(changedTarget)).not.toBe(runSignature(base));
   });
 
-  it("invalidates results when inversion, pass rules, or cache policy change", () => {
+  it("invalidates results when inversion, expressions, or cache policy change", () => {
     const base = makeWorkspace();
     const inverted = makeWorkspace();
     inverted.filters[0].inverted = true;
     expect(prefilterSignature(inverted)).not.toBe(prefilterSignature(base));
 
     const changedFilterRule = makeWorkspace();
-    changedFilterRule.prefilterRule.expression = "f1 > 0.8";
+    changedFilterRule.prefilterExpressions[0]!.expression = "f1 > 0.8";
     expect(prefilterSignature(changedFilterRule)).not.toBe(prefilterSignature(base));
 
     const changedPageRule = makeWorkspace();
-    changedPageRule.pageRule.expression = "c1 > 0.8";
+    changedPageRule.pageExpressions[0]!.expression = "c1 > 0.8";
     expect(runSignature(changedPageRule)).not.toBe(runSignature(base));
+
+    const renamedExpression = makeWorkspace();
+    renamedExpression.pageExpressions[0]!.name = "Renamed gate";
+    expect(runSignature(renamedExpression)).not.toBe(runSignature(base));
 
     const invertedCheck = makeWorkspace();
     invertedCheck.checks[0].inverted = true;
@@ -129,6 +138,31 @@ describe("configuration signatures", () => {
     changedCap.settings.maxTextChars = 12_000;
     expect(runSignature(changedCap)).not.toBe(runSignature(base));
     expect(prefilterSignature(changedCap)).toBe(prefilterSignature(base));
+  });
+
+  it("invalidates results when reusable context text changes", () => {
+    const base = makeWorkspace();
+    base.contexts = [
+      {
+        id: "ctx_1",
+        name: "Policy",
+        text: "Original policy text.",
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ];
+    const changed = makeWorkspace();
+    changed.contexts = [
+      {
+        id: "ctx_1",
+        name: "Policy",
+        text: "Updated policy text.",
+        createdAt: 1,
+        updatedAt: 2,
+      },
+    ];
+    expect(prefilterSignature(changed)).not.toBe(prefilterSignature(base));
+    expect(runSignature(changed)).not.toBe(runSignature(base));
   });
 
   it("detects stale completed results", () => {

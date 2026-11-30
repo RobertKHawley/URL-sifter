@@ -128,7 +128,7 @@ export function ThresholdControl({
       <div className="threshold-note">
         {!enabled ? (
           <>
-            Thresholds are off. The probability is still available to the pass rule and does not
+            Thresholds are off. The probability is still available to expressions and does not
             gate the default result.
           </>
         ) : error ? (
@@ -205,13 +205,7 @@ export function OutcomeBadge({
   if (outcome === "error") return <Badge tone="bad">Error</Badge>;
   if (outcome === "fail") return <Badge tone="bad">{failLabel}</Badge>;
   if (outcome === "uncertain") return <Badge tone="warn">Uncertain</Badge>;
-  if (outcome === "unscored") {
-    return (
-      <Badge tone="neutral" title="Thresholds are off for this check; only its probability is used.">
-        Off
-      </Badge>
-    );
-  }
+  if (outcome === "unscored") return null;
   if (outcome === "pass") return <Badge tone="good">{passLabel}</Badge>;
   return (
     <Badge tone="neutral">

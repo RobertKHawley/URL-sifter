@@ -1,7 +1,13 @@
 import { thresholdError } from "../../shared/decision";
+import {
+  filterKind,
+  normalizeCategoryValues,
+  parseNumberValue,
+  ruleNeedsColumn,
+} from "../../shared/filterRule";
 import { validateLogicRule } from "../../shared/logic";
 import type { WorkspaceData } from "../../shared/types";
-import { queueFromPrefilter } from "./status";
+import { hasPrefilterConditions, queueFromPrefilter } from "./status";
 import { prefilterIsStale } from "./signatures";
 
 export function dataIssues(data: WorkspaceData): string[] {
@@ -28,6 +34,7 @@ export function filterIssues(data: WorkspaceData): string[] {
 
   for (const filter of data.filters) {
     const prefix = `Filter “${filter.label || "Untitled"}”`;
+    const kind = filterKind(filter);
     if (!filter.label.trim()) issues.push("Every filter needs a label.");
     const normalizedLabel = filter.label.trim().toLocaleLowerCase();
     if (normalizedLabel && labels.has(normalizedLabel)) {
@@ -40,7 +47,6 @@ export function filterIssues(data: WorkspaceData): string[] {
       issues.push(`Filter reference “${filter.ref}” is used more than once.`);
     }
     refs.add(filter.ref);
-    if (!filter.question.trim()) issues.push(`${prefix} needs a yes/no question.`);
     if (
       filter.columnIndex < -1 ||
       filter.columnIndex >= columns.length ||
@@ -48,12 +54,46 @@ export function filterIssues(data: WorkspaceData): string[] {
     ) {
       issues.push(`${prefix} points at a column that does not exist.`);
     }
-    if (filter.thresholdsEnabled !== false) {
-      const thresholdIssue = thresholdError(filter.yesThreshold, filter.noThreshold);
-      if (thresholdIssue) issues.push(`${prefix}: ${thresholdIssue}`);
+    if (ruleNeedsColumn(filter) && filter.columnIndex < 0) {
+      issues.push(`${prefix} needs a specific column.`);
     }
-    if (!!filter.trueCriteria.trim() !== !!filter.falseCriteria.trim()) {
-      issues.push(`${prefix} needs both a true criterion and a false criterion, or neither.`);
+    const savedColumnName = filter.columnName?.trim();
+    if (savedColumnName && columns[filter.columnIndex] !== savedColumnName) {
+      issues.push(
+        `${prefix} targets column “${savedColumnName}”, which is not in this dataset. Choose its column again.`,
+      );
+    }
+
+    if (kind === "jev") {
+      if (!filter.question.trim()) issues.push(`${prefix} needs a yes/no question.`);
+      if (filter.thresholdsEnabled !== false) {
+        const thresholdIssue = thresholdError(filter.yesThreshold, filter.noThreshold);
+        if (thresholdIssue) issues.push(`${prefix}: ${thresholdIssue}`);
+      }
+      if (!!filter.trueCriteria.trim() !== !!filter.falseCriteria.trim()) {
+        issues.push(`${prefix} needs both a true criterion and a false criterion, or neither.`);
+      }
+      continue;
+    }
+
+    if (kind === "number") {
+      if (parseNumberValue(filter.numberValue ?? "") === null) {
+        issues.push(`${prefix} needs a valid comparison number.`);
+      }
+      if (
+        (filter.numberOperator === "between" || filter.numberOperator === "not_between") &&
+        parseNumberValue(filter.numberValue2 ?? "") === null
+      ) {
+        issues.push(`${prefix} needs a second number for the range.`);
+      }
+    } else if (kind === "text") {
+      if (!(filter.textValue ?? "").trim()) {
+        issues.push(`${prefix} needs text to match.`);
+      }
+    } else if (kind === "category") {
+      if (normalizeCategoryValues(filter.categoryValues).length === 0) {
+        issues.push(`${prefix} needs at least one selected category value.`);
+      }
     }
   }
   return issues;
@@ -118,21 +158,49 @@ export function checkIssues(data: WorkspaceData): string[] {
   return issues;
 }
 
-export function logicIssues(data: WorkspaceData): string[] {
+function expressionIssues(
+  expressions: WorkspaceData["prefilterExpressions"],
+  refs: string[],
+  stage: string,
+): string[] {
   const issues: string[] = [];
-  const filterRuleError = validateLogicRule(
-    data.prefilterRule,
-    data.filters.map((filter) => filter.ref),
-    "pre-screen pass rule",
-  );
-  if (filterRuleError) issues.push(filterRuleError);
-  const pageRuleError = validateLogicRule(
-    data.pageRule,
-    data.checks.map((check) => check.ref),
-    "page pass rule",
-  );
-  if (pageRuleError) issues.push(pageRuleError);
+  if (expressions.length > 10) issues.push(`Use at most 10 ${stage} expressions per run.`);
+  const names = new Set<string>();
+  const ids = new Set<string>();
+
+  for (const expression of expressions) {
+    const prefix = `${stage} expression “${expression.name || "Untitled"}”`;
+    if (!expression.name.trim()) issues.push(`Every ${stage} expression needs a name.`);
+    const normalizedName = expression.name.trim().toLocaleLowerCase();
+    if (normalizedName && names.has(normalizedName)) {
+      issues.push(`${stage} expression name “${expression.name}” is used more than once.`);
+    }
+    names.add(normalizedName);
+    if (ids.has(expression.id)) issues.push(`${prefix} has a duplicate internal id.`);
+    ids.add(expression.id);
+    const error = validateLogicRule(
+      expression,
+      refs,
+      `${stage} expression “${expression.name || "Untitled"}”`,
+    );
+    if (error) issues.push(error);
+  }
   return issues;
+}
+
+export function logicIssues(data: WorkspaceData): string[] {
+  return [
+    ...expressionIssues(
+      data.prefilterExpressions,
+      data.filters.map((filter) => filter.ref),
+      "pre-screen",
+    ),
+    ...expressionIssues(
+      data.pageExpressions,
+      data.checks.map((check) => check.ref),
+      "page",
+    ),
+  ];
 }
 
 export function settingsIssues(data: WorkspaceData): string[] {
@@ -183,18 +251,20 @@ export function screeningIssues(data: WorkspaceData, hasApiKey: boolean): string
   ];
 
   if (!hasApiKey) issues.push("Add your TypeSafe API key in Settings.");
-  if (prefilterIsStale(data)) {
-    issues.push("The pre-screen settings changed after pre-screening. Re-run pre-screening.");
-  }
-  if (data.prefilter.status !== "done") {
-    issues.push("Pre-screen the rows before starting the page run.");
-  }
-  if (
-    data.prefilter.status === "done" &&
-    !prefilterIsStale(data) &&
-    queueFromPrefilter(data).length === 0
-  ) {
-    issues.push("No rows passed pre-screening.");
+  if (hasPrefilterConditions(data)) {
+    if (prefilterIsStale(data)) {
+      issues.push("The pre-screen settings changed after pre-screening. Re-run pre-screening.");
+    }
+    if (data.prefilter.status !== "done") {
+      issues.push("Pre-screen the rows before starting the page run.");
+    }
+    if (
+      data.prefilter.status === "done" &&
+      !prefilterIsStale(data) &&
+      queueFromPrefilter(data).length === 0
+    ) {
+      issues.push("No rows passed pre-screening.");
+    }
   }
   if (data.run.status === "running") issues.push("A screening run is already in progress.");
   return issues;

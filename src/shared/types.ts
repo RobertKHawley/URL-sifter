@@ -7,6 +7,39 @@ export type StepId = "data" | "prefilter" | "checks" | "screen" | "results";
 
 export type UncertainPolicy = "skip" | "pass";
 
+export type SelectorMode =
+  | "manual"
+  | "manual-first"
+  | "automatic"
+  | "automatic-first";
+
+export type ManualPickStatus = "selected" | "skipped" | "error";
+
+export interface ManualPickResult {
+  status: ManualPickStatus;
+  selectors: string[];
+  message?: string;
+}
+
+export type ContextMode = "none" | "custom" | "saved";
+
+export interface ContextEntry {
+  id: string;
+  name: string;
+  text: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface QuestionContext {
+  /** How this question gets additional context. */
+  contextMode?: ContextMode;
+  /** Custom context when contextMode is "custom". */
+  context?: string;
+  /** Context-library entry ids when contextMode is "saved". */
+  contextIds?: string[];
+}
+
 export interface Settings {
   baseUrl: string;
   model: string;
@@ -15,11 +48,17 @@ export interface Settings {
   maxTextChars: number;
   onUncertain: UncertainPolicy;
   pauseOnMatch: boolean;
+  selectorMode: SelectorMode;
 }
 
 export interface LogicRule {
   expression: string;
   scoreThreshold: number;
+}
+
+export interface LogicExpression extends LogicRule {
+  id: string;
+  name: string;
 }
 
 export interface LogicEvaluation {
@@ -29,11 +68,37 @@ export interface LogicEvaluation {
   threshold?: number;
 }
 
-export interface Filter {
+export type FilterKind = "jev" | "number" | "text" | "category";
+
+export type NumberOperator =
+  | "lt"
+  | "lte"
+  | "eq"
+  | "neq"
+  | "gt"
+  | "gte"
+  | "between"
+  | "not_between";
+
+export type TextOperator =
+  | "equals"
+  | "not_equals"
+  | "contains"
+  | "not_contains"
+  | "starts_with"
+  | "ends_with";
+
+export type CategoryMode = "include" | "exclude";
+
+export interface Filter extends QuestionContext {
   id: string;
   ref: string;
   label: string;
   columnIndex: number;
+  /** Column name saved with the configuration so it can be re-bound on another dataset. */
+  columnName?: string | null;
+  /** Question-based Jev filter (default) or a local, deterministic rule. */
+  kind?: FilterKind;
   question: string;
   trueCriteria: string;
   falseCriteria: string;
@@ -41,6 +106,17 @@ export interface Filter {
   noThreshold: number;
   inverted?: boolean;
   thresholdsEnabled?: boolean;
+  /** Numeric rule settings. Values stay as text so incomplete input is preserved. */
+  numberOperator?: NumberOperator;
+  numberValue?: string;
+  numberValue2?: string;
+  /** Text-rule settings. */
+  textOperator?: TextOperator;
+  textValue?: string;
+  textCaseSensitive?: boolean;
+  /** Category-rule settings. Values match the selected column exactly. */
+  categoryMode?: CategoryMode;
+  categoryValues?: string[];
 }
 
 export interface TargetSpec {
@@ -49,7 +125,7 @@ export interface TargetSpec {
   description: string;
 }
 
-export interface Check {
+export interface Check extends QuestionContext {
   id: string;
   ref: string;
   label: string;
@@ -72,6 +148,8 @@ export interface CheckResult {
   verdict?: Verdict;
   outcome: CheckOutcome;
   error?: string;
+  /** The matched cell value for local, non-Jev filters. */
+  value?: string;
 }
 
 export type LinkStatus = "matched" | "skipped" | "filtered";
@@ -105,12 +183,17 @@ export interface PresetConfig {
   filters: Filter[];
   targets: TargetSpec[];
   checks: Check[];
+  /** Reusable context library entries referenced by filters and checks. */
+  contexts?: ContextEntry[];
   settings: Pick<
     Settings,
-    "delayMs" | "settleMs" | "maxTextChars" | "onUncertain" | "pauseOnMatch"
+    "delayMs" | "settleMs" | "maxTextChars" | "onUncertain" | "pauseOnMatch" | "selectorMode"
   >;
-  prefilterRule: LogicRule;
-  pageRule: LogicRule;
+  prefilterExpressions?: LogicExpression[];
+  pageExpressions?: LogicExpression[];
+  /** Legacy single-rule preset fields, read for backwards compatibility. */
+  prefilterRule?: LogicRule;
+  pageRule?: LogicRule;
   reuseCachedLinks: boolean;
 }
 
@@ -126,6 +209,8 @@ export type PrefilterStatus =
 export interface PrefilterResult {
   status: PrefilterStatus;
   checks: Record<string, CheckResult>;
+  rules?: Record<string, LogicEvaluation>;
+  /** Legacy single-rule result, read from older saved workspaces. */
   rule?: LogicEvaluation;
   cached?: LinkStatus;
   error?: string;
@@ -136,16 +221,30 @@ export type PageStatus =
   | "not_queued"
   | "queued"
   | "visiting"
+  | "blocked"
   | "skipped"
   | "matched"
   | "error"
   | "stopped";
 
-export type ExtractionSource = "cache" | "ai" | "fallback" | "page" | "none";
+export type PageInterruptionKind =
+  | "rate_limit"
+  | "captcha"
+  | "challenge"
+  | "access_denied";
+
+export interface PageInterruption {
+  kind: PageInterruptionKind;
+  message: string;
+  detail?: string;
+}
+
+export type ExtractionSource = "cache" | "ai" | "manual" | "fallback" | "page" | "none";
 
 export interface TargetExtraction {
   source: ExtractionSource;
   selector?: string;
+  selectors?: string[];
   chars: number;
   truncated: boolean;
   error?: string;
@@ -162,7 +261,10 @@ export interface PageResult {
   pageTitle?: string;
   checks: Record<string, CheckResult>;
   extractions: Record<string, TargetExtraction>;
+  rules?: Record<string, LogicEvaluation>;
+  /** Legacy single-rule result, read from older saved workspaces. */
   rule?: LogicEvaluation;
+  /** Full extracted text per target id, plus "page" for full-page extraction. */
   previews?: Record<string, string>;
   cached?: boolean;
   manualSkip?: boolean;
@@ -193,6 +295,7 @@ export type RunStatus =
   | "running"
   | "paused_match"
   | "paused_error"
+  | "paused_blocked"
   | "paused_user"
   | "finished"
   | "stopped";
@@ -209,6 +312,11 @@ export interface RunState {
   finishedAt?: number;
   runnerTabId?: number;
   configSignature?: string;
+  /** Set when the site interrupted the current page with a robot or rate-limit check. */
+  interruption?: PageInterruption;
+  /** A single result row currently being visited and re-evaluated. */
+  retryingRow?: number;
+  retryError?: string;
 }
 
 export interface WorkspaceData {
@@ -219,8 +327,9 @@ export interface WorkspaceData {
   filters: Filter[];
   targets: TargetSpec[];
   checks: Check[];
-  prefilterRule: LogicRule;
-  pageRule: LogicRule;
+  contexts: ContextEntry[];
+  prefilterExpressions: LogicExpression[];
+  pageExpressions: LogicExpression[];
   reuseCachedLinks: boolean;
   settings: Settings;
   rows: RowState[];
@@ -230,7 +339,7 @@ export interface WorkspaceData {
 }
 
 export interface PersistedWorkspace {
-  version: 1;
+  version: 1 | 2;
   savedAt: number;
   sourceText: string;
   urlColumnIndex: number | null;
@@ -238,6 +347,10 @@ export interface PersistedWorkspace {
   filters: Filter[];
   targets: TargetSpec[];
   checks: Check[];
+  contexts?: ContextEntry[];
+  prefilterExpressions?: LogicExpression[];
+  pageExpressions?: LogicExpression[];
+  /** Legacy single-rule workspace fields, read for backwards compatibility. */
   prefilterRule?: LogicRule;
   pageRule?: LogicRule;
   reuseCachedLinks?: boolean;
@@ -268,6 +381,8 @@ export interface PreparedPage {
   fingerprint: string;
   candidates: CandidateSummary[];
   bodyChars: number;
+  /** Present when the page appears to be a robot, rate-limit, or access challenge. */
+  interruption?: PageInterruption;
 }
 
 export interface SelectorExtraction {
@@ -290,12 +405,22 @@ export interface FullTextExtraction {
 export type ContentRequest =
   | { type: "jls:ping" }
   | { type: "jls:prepare" }
+  | { type: "jls:checkInterruption" }
   | { type: "jls:extractSelectors"; selectors: string[]; maxChars: number }
-  | { type: "jls:extractAll"; maxChars: number };
+  | { type: "jls:extractAll"; maxChars: number }
+  | { type: "jls:pickTarget"; targetName: string; targetDescription: string };
 
 export type ContentResponse =
   | { ok: true; kind: "pong"; url: string; title: string }
   | { ok: true; kind: "prepared"; page: PreparedPage }
+  | {
+      ok: true;
+      kind: "interruption";
+      interruption: PageInterruption | null;
+      url: string;
+      title: string;
+    }
   | { ok: true; kind: "selectors"; extractions: SelectorExtraction[]; url: string; title: string }
   | { ok: true; kind: "all"; extraction: FullTextExtraction }
+  | { ok: true; kind: "picked"; result: ManualPickResult; url: string; title: string }
   | { ok: false; error: string };

@@ -4,7 +4,7 @@ import { idbGet, idbPut } from "./db";
 
 export function toPersistedWorkspace(state: WorkspaceData, now = Date.now()): PersistedWorkspace {
   return {
-    version: 1,
+    version: 2,
     savedAt: now,
     sourceText: state.sourceText,
     urlColumnIndex: state.urlColumnIndex,
@@ -12,18 +12,14 @@ export function toPersistedWorkspace(state: WorkspaceData, now = Date.now()): Pe
     filters: state.filters,
     targets: state.targets,
     checks: state.checks,
-    prefilterRule: state.prefilterRule,
-    pageRule: state.pageRule,
+    contexts: state.contexts,
+    prefilterExpressions: state.prefilterExpressions,
+    pageExpressions: state.pageExpressions,
     reuseCachedLinks: state.reuseCachedLinks,
     settings: state.settings,
     rows: state.rows.map((row) => ({
       ...row,
-      page: row.page
-        ? {
-            ...row.page,
-            previews: undefined,
-          }
-        : undefined,
+      page: row.page ? { ...row.page } : undefined,
     })),
     prefilter: state.prefilter,
     run: state.run,
@@ -33,7 +29,13 @@ export function toPersistedWorkspace(state: WorkspaceData, now = Date.now()): Pe
 
 export async function loadPersistedWorkspace(): Promise<PersistedWorkspace | null> {
   const value = await idbGet<PersistedWorkspace>(WORKSPACE_STORE, WORKSPACE_RECORD_KEY);
-  if (!value || value.version !== 1 || typeof value.sourceText !== "string") return null;
+  if (
+    !value ||
+    (value.version !== 1 && value.version !== 2) ||
+    typeof value.sourceText !== "string"
+  ) {
+    return null;
+  }
   return value;
 }
 

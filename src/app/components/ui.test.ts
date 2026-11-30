@@ -67,14 +67,13 @@ describe("inverted result presentation", () => {
     );
     expect(control).toContain("Use thresholds");
     expect(control).toContain("Thresholds are off");
-    expect(control).toContain("still available to the pass rule");
+    expect(control).toContain("still available to expressions");
     expect(control).toContain("disabled");
     expect(control).toContain("threshold-control--off");
 
     const badge = renderToStaticMarkup(
       createElement(OutcomeBadge, { outcome: "unscored" }),
     );
-    expect(badge).toContain("badge--neutral");
-    expect(badge).toContain(">Off</span>");
+    expect(badge).toBe("");
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { parseTsv } from "../shared/tsv";
+import { parseTsv } from "../shared/dataset";
 import { useActivityLogStore } from "./state/activityLogStore";
 import { useWorkspaceStore } from "./state/workspaceStore";
 import { hasStoredApiKey } from "./storage/apiKey";
@@ -24,15 +24,17 @@ import {
   SettingsIcon,
   ShieldIcon,
   SpinnerIcon,
+  TrashIcon,
 } from "./components/icons";
 import { Badge, Button, Callout, Modal } from "./components/ui";
 import type { StepId } from "../shared/types";
 import { prefilterIsStale } from "./model/signatures";
+import { hasPrefilterConditions } from "./model/status";
 
 const STEP_META: Record<StepId, { label: string; short: string; icon: ReactNode }> = {
   data: { label: "Data", short: "Paste TSV and choose URLs", icon: <DatabaseIcon size={18} /> },
   prefilter: { label: "Pre-screen", short: "Filter rows with Jev", icon: <FilterIcon size={18} /> },
-  checks: { label: "Page checks", short: "Targets, checks, and pass rules", icon: <ListChecksIcon size={18} /> },
+  checks: { label: "Page checks", short: "Targets, checks, and expressions", icon: <ListChecksIcon size={18} /> },
   screen: { label: "Screen", short: "Visit links and apply your rules", icon: <PlayIcon size={18} /> },
   results: { label: "Results", short: "Export the augmented data", icon: <ChartIcon size={18} /> },
 };
@@ -46,10 +48,12 @@ export default function App() {
   const sourceText = useWorkspaceStore((state) => state.sourceText);
   const rows = useWorkspaceStore((state) => state.rows);
   const filters = useWorkspaceStore((state) => state.filters);
+  const prefilterExpressions = useWorkspaceStore((state) => state.prefilterExpressions);
   const checks = useWorkspaceStore((state) => state.checks);
   const prefilter = useWorkspaceStore((state) => state.prefilter);
   const run = useWorkspaceStore((state) => state.run);
   const hydrate = useWorkspaceStore((state) => state.hydrate);
+  const clearWorkspace = useWorkspaceStore((state) => state.clearWorkspace);
   const setActiveStep = useWorkspaceStore((state) => state.setActiveStep);
   const [hasApiKey, setHasApiKey] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -152,17 +156,17 @@ export default function App() {
 
   const stepMeta = STEP_META[activeStep];
   const stepIndex = STEP_ORDER.indexOf(activeStep);
+  const prefilterNeeded = hasPrefilterConditions({ filters, prefilterExpressions });
 
   const navStatus: Record<StepId, string> = {
     data: dataset ? `${dataset.rows.length.toLocaleString()} rows` : "No data",
-    prefilter:
-      prefilter.status === "running"
+    prefilter: !prefilterNeeded
+      ? "Not needed"
+      : prefilter.status === "running"
         ? `${prefilter.completed}/${prefilter.total}`
         : prefilter.status === "done"
           ? `${counts.passed} ready`
-          : filters.length > 0
-            ? `${filters.length} filter${filters.length === 1 ? "" : "s"}`
-            : "Validate URLs",
+          : `${filters.length} filter${filters.length === 1 ? "" : "s"}`,
     checks: checks.length > 0 ? `${checks.length} check${checks.length === 1 ? "" : "s"}` : "Not configured",
     screen:
       run.status === "running"
@@ -173,15 +177,17 @@ export default function App() {
             ? "Finished"
             : run.status === "paused_error"
               ? "Needs attention"
-              : run.status === "idle"
-                ? "Not started"
-                : run.status.replaceAll("_", " "),
+              : run.status === "paused_blocked"
+                ? "Site interrupted"
+                : run.status === "idle"
+                  ? "Not started"
+                  : run.status.replaceAll("_", " "),
     results: counts.matched > 0 ? `${counts.matched} match${counts.matched === 1 ? "" : "es"}` : "Nothing yet",
   };
 
   const stepComplete: Record<StepId, boolean> = {
     data: Boolean(dataset),
-    prefilter: prefilter.status === "done" && !prefilterIsStale(useWorkspaceStore.getState()),
+    prefilter: !prefilterNeeded || (prefilter.status === "done" && !prefilterIsStale(useWorkspaceStore.getState())),
     checks: checks.length > 0,
     screen: run.status === "finished" || run.status === "paused_match",
     results: counts.matched > 0 || rows.some((row) => row.page),
@@ -265,6 +271,24 @@ export default function App() {
                   <KeyIcon size={16} /> Add API key
                 </Button>
               ) : null}
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  if (
+                    !window.confirm(
+                      "Clear the current state? This removes the dataset, filters, targets, checks, contexts, and all results. Saved presets and your API key are kept.",
+                    )
+                  ) {
+                    return;
+                  }
+                  clearWorkspace();
+                  setActiveStep("data");
+                }}
+                disabled={run.status === "running"}
+                title="Clear the dataset, configuration, and all results"
+              >
+                <TrashIcon size={16} /> Clear state
+              </Button>
               <Button variant="ghost" onClick={() => setLogOpen(true)}>
                 <ActivityIcon size={16} /> Activity
               </Button>
@@ -302,10 +326,18 @@ export default function App() {
         <div className="step-body">
           {activeStep === "data" ? <DataStep /> : null}
           {activeStep === "prefilter" ? (
-            <PrefilterStep hasApiKey={hasApiKey} onOpenSettings={() => setSettingsOpen(true)} />
+            <PrefilterStep
+              hasApiKey={hasApiKey}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenPresets={() => setPresetsOpen(true)}
+            />
           ) : null}
           {activeStep === "checks" ? (
-            <ChecksStep hasApiKey={hasApiKey} onOpenSettings={() => setSettingsOpen(true)} />
+            <ChecksStep
+              hasApiKey={hasApiKey}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenPresets={() => setPresetsOpen(true)}
+            />
           ) : null}
           {activeStep === "screen" ? (
             <ScreenStep

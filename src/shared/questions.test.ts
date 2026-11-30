@@ -3,6 +3,7 @@ import {
   buildCheckQuestionPlan,
   buildFilterQuestionPlan,
   buildSelectorQuestionPlan,
+  groupChecksByPageContext,
 } from "./questions";
 import type { CandidateSummary, Check, Filter, TargetSpec } from "./types";
 
@@ -64,6 +65,32 @@ describe("buildFilterQuestionPlan", () => {
     });
   });
 
+  it("includes context only for the question that specifies it", () => {
+    const plan = buildFilterQuestionPlan(
+      [
+        filter({
+          id: "with_context",
+          columnIndex: 0,
+          context: "Compare this title with the approved product list.",
+        }),
+        filter({ id: "without_context", columnIndex: 1 }),
+      ],
+      columns,
+      row,
+    );
+
+    expect(plan.questions.filter_0).toMatchObject({
+      instructions: {
+        question: "Is this an audio product?",
+        field: "Title",
+        context: "Compare this title with the approved product list.",
+      },
+    });
+    expect(plan.questions.filter_1).toMatchObject({
+      instructions: { question: "Is this an audio product?", field: "Location" },
+    });
+  });
+
   it("adds criteria only when both sides are supplied", () => {
     const without = buildFilterQuestionPlan([filter({})], columns, row);
     expect((without.questions.filter_0 as { criteria?: unknown }).criteria).toBeUndefined();
@@ -115,6 +142,96 @@ describe("buildCheckQuestionPlan", () => {
       criteria: { true: "Availability is explicit", false: "Unavailable is explicit" },
     });
     expect(plan.keyToCheck.check_0.id).toBe("c1");
+  });
+
+  it("includes page-check context in that check's instructions", () => {
+    const check: Check = {
+      id: "c1",
+      ref: "c1",
+      label: "Tone",
+      targetId: "page",
+      question: "Does the page match the preferred tone?",
+      context: "Prefer concise, factual language.",
+      trueCriteria: "",
+      falseCriteria: "",
+      yesThreshold: 0.7,
+      noThreshold: 0.3,
+    };
+    const plan = buildCheckQuestionPlan(
+      [check],
+      { name: "Full page", description: "All visible text." },
+      { title: "Example", url: "https://example.com" },
+      "This page is concise and factual.",
+    );
+    expect(plan.questions.check_0).toMatchObject({
+      instructions: {
+        question: "Does the page match the preferred tone?",
+        context: "Prefer concise, factual language.",
+      },
+    });
+  });
+});
+
+function check(overrides: Partial<Check>): Check {
+  return {
+    id: "c1",
+    ref: "c1",
+    label: "Check",
+    targetId: "t1",
+    question: "Is this true?",
+    trueCriteria: "",
+    falseCriteria: "",
+    yesThreshold: 0.7,
+    noThreshold: 0.3,
+    ...overrides,
+  };
+}
+
+describe("groupChecksByPageContext", () => {
+  const contexts = [
+    {
+      id: "ctx_policy",
+      name: "Policy",
+      text: "Only current offers.",
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ];
+
+  it("bundles identical page text and context while separating other combinations", () => {
+    const groups = groupChecksByPageContext(
+      [
+        check({ id: "a", targetId: "t1", contextMode: "saved", contextIds: ["ctx_policy"] }),
+        check({ id: "b", targetId: "t1", contextMode: "saved", contextIds: ["ctx_policy"] }),
+        check({ id: "c", targetId: "t1", contextMode: "custom", context: "Different" }),
+        check({ id: "d", targetId: "t2", contextMode: "saved", contextIds: ["ctx_policy"] }),
+      ],
+      { t1: "Target one text", t2: "Target two text" },
+      contexts,
+    );
+
+    expect(groups).toHaveLength(3);
+    expect(
+      groups.find((group) => group.targetKey === "t1" && group.context === "Only current offers.")
+        ?.checks.map((item) => item.id),
+    ).toEqual(["a", "b"]);
+    expect(
+      groups.find((group) => group.context === "Different")?.checks.map((item) => item.id),
+    ).toEqual(["c"]);
+    expect(
+      groups.find((group) => group.targetKey === "t2")?.checks.map((item) => item.id),
+    ).toEqual(["d"]);
+  });
+
+  it("falls back to the page text when a target has no extraction", () => {
+    const groups = groupChecksByPageContext(
+      [check({ id: "a", targetId: "missing" })],
+      { page: "All visible text" },
+      contexts,
+    );
+    expect(groups).toEqual([
+      { targetKey: "page", context: "", checks: [expect.objectContaining({ id: "a" })] },
+    ]);
   });
 });
 

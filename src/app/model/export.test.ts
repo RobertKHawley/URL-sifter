@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../../shared/constants";
 import type { WorkspaceData } from "../../shared/types";
-import { buildExportTable, buildJsonExport, toTsv } from "./export";
+import { buildExportTable, buildJsonExport, toCsv, toTsv } from "./export";
 
 function makeWorkspace(): WorkspaceData {
   return {
@@ -48,8 +48,13 @@ function makeWorkspace(): WorkspaceData {
         noThreshold: 0.3,
       },
     ],
-    prefilterRule: { expression: "", scoreThreshold: 1 },
-    pageRule: { expression: "", scoreThreshold: 1 },
+    contexts: [],
+    prefilterExpressions: [
+      { id: "pe1", name: "Audio gate", expression: "f1", scoreThreshold: 0.5 },
+    ],
+    pageExpressions: [
+      { id: "ce1", name: "Stock gate", expression: "c1", scoreThreshold: 0.5 },
+    ],
     reuseCachedLinks: false,
     settings: { ...DEFAULT_SETTINGS },
     rows: [
@@ -57,14 +62,18 @@ function makeWorkspace(): WorkspaceData {
         prefilter: {
           status: "passed",
           checks: { f1: { probability: 0.92, verdict: "yes", outcome: "pass" } },
-          rule: { kind: "score", value: 0.92, passed: true, threshold: 0.7 },
+          rules: {
+            pe1: { kind: "score", value: 0.92, passed: true, threshold: 0.5 },
+          },
         },
         page: {
           status: "matched",
           visitedUrl: "https://example.com/1",
           pageTitle: "Aurora Headphones",
           checks: { c1: { probability: 0.81, verdict: "yes", outcome: "pass" } },
-          rule: { kind: "score", value: 0.81, passed: true, threshold: 0.7 },
+          rules: {
+            ce1: { kind: "score", value: 0.81, passed: true, threshold: 0.5 },
+          },
           extractions: {
             t1: {
               source: "cache",
@@ -72,6 +81,10 @@ function makeWorkspace(): WorkspaceData {
               chars: 1200,
               truncated: false,
             },
+          },
+          previews: {
+            t1: "Full target text",
+            page: "Full page text",
           },
           note: "All page checks passed.",
         },
@@ -90,6 +103,45 @@ function makeWorkspace(): WorkspaceData {
 }
 
 describe("export", () => {
+  it("exports local rule filter values instead of probabilities", () => {
+    const workspace = makeWorkspace();
+    workspace.filters = [
+      {
+        id: "f_rule",
+        ref: "f_rule",
+        label: "Price",
+        columnIndex: 0,
+        kind: "number",
+        question: "",
+        trueCriteria: "",
+        falseCriteria: "",
+        yesThreshold: 0.7,
+        noThreshold: 0.3,
+        numberOperator: "gt",
+        numberValue: "100",
+      },
+    ];
+    workspace.prefilterExpressions = [];
+    workspace.rows[0]!.prefilter = {
+      status: "passed",
+      checks: {
+        f_rule: {
+          outcome: "pass",
+          verdict: "yes",
+          probability: 1,
+          value: "$1,299",
+        },
+      },
+    };
+
+    const table = buildExportTable(workspace);
+    expect(table.headers).toEqual(
+      expect.arrayContaining(["Pre: Price (value)", "Pre: Price (verdict)"]),
+    );
+    const valueIndex = table.headers.indexOf("Pre: Price (value)");
+    expect(table.rows[0]?.[valueIndex]).toBe("$1,299");
+  });
+
   it("builds the augmented table with one pair of columns per check", () => {
     const table = buildExportTable(makeWorkspace());
     expect(table.headers).toEqual(
@@ -104,13 +156,19 @@ describe("export", () => {
         "Page: In stock (p)",
         "Page: In stock (verdict)",
         "__cache_status",
+        "__page_text",
         "__prefilter_rule",
         "__prefilter_rule_pass",
         "__page_rule",
         "__page_rule_pass",
+        "Pre rule: Audio gate",
+        "Pre rule: Audio gate (pass)",
+        "Page rule: Stock gate",
+        "Page rule: Stock gate (pass)",
         "Target: Product overview (selector)",
         "Target: Product overview (source)",
         "Target: Product overview (chars)",
+        "Target: Product overview (text)",
       ]),
     );
     expect(table.rows[0]).toEqual(
@@ -120,6 +178,10 @@ describe("export", () => {
         "92.0%",
         "Yes",
         "81.0%",
+        "Audio gate: 0.92",
+        "true",
+        "Stock gate: 0.81",
+        "true",
         "0.92",
         "true",
         "0.81",
@@ -127,6 +189,8 @@ describe("export", () => {
         "main > section",
         "cache",
         "1200",
+        "Full target text",
+        "Full page text",
       ]),
     );
     expect(table.rows[1]).toEqual(
@@ -161,6 +225,15 @@ describe("export", () => {
     expect(tsv.endsWith("\n")).toBe(true);
   });
 
+  it("exports the same table as CSV with CSV quoting", () => {
+    const table = buildExportTable(makeWorkspace());
+    const csv = toCsv(table);
+    expect(csv).toContain('"He said ""hi"""');
+    expect(csv).toContain('"Line one\nLine two"');
+    expect(csv.startsWith("Title,URL,Notes")).toBe(true);
+    expect(csv.endsWith("\n")).toBe(true);
+  });
+
   it("deduplicates a colliding original header", () => {
     const workspace = makeWorkspace();
     workspace.dataset!.columns.push("__status");
@@ -172,16 +245,19 @@ describe("export", () => {
     ).toHaveLength(2);
   });
 
-  it("produces structured JSON without extracted text previews", () => {
+  it("produces structured JSON with full extracted text", () => {
     const workspace = makeWorkspace();
-    workspace.rows[0].page!.previews = { t1: "A long preview" };
     const parsed = JSON.parse(buildJsonExport(workspace));
     expect(parsed.app).toBe("url-sifter");
     expect(parsed.rows[0].status).toBe("matched");
-    expect(parsed.rows[0].page.previews).toBeUndefined();
+    expect(parsed.rows[0].page.previews).toEqual({
+      t1: "Full target text",
+      page: "Full page text",
+    });
     expect(parsed.rows[0].page.checks.c1.probability).toBe(0.81);
     expect(parsed.filters[0].label).toBe("Audio");
-    expect(parsed.pageRule).toEqual({ expression: "", scoreThreshold: 1 });
+    expect(parsed.prefilterExpressions[0].name).toBe("Audio gate");
+    expect(parsed.pageExpressions[0].name).toBe("Stock gate");
     expect(parsed.reuseCachedLinks).toBe(false);
   });
 });

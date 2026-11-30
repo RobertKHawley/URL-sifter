@@ -8,6 +8,8 @@ import type {
   ContentRequest,
   ContentResponse,
   FullTextExtraction,
+  ManualPickResult,
+  PageInterruption,
   PreparedPage,
   SelectorExtraction,
 } from "../../shared/types";
@@ -108,6 +110,18 @@ export async function preparePageInTab(
   return response.page;
 }
 
+export async function checkInterruptionInTab(
+  tabId: number,
+  signal: AbortSignal,
+): Promise<PageInterruption | null> {
+  const response = await sendToTab(tabId, { type: "jls:checkInterruption" }, signal);
+  if (!response.ok) throw new ContentScriptError(response.error);
+  if (response.kind !== "interruption") {
+    throw new ContentScriptError("Unexpected interruption check response.");
+  }
+  return response.interruption;
+}
+
 export async function extractSelectorsInTab(
   tabId: number,
   selectors: string[],
@@ -135,6 +149,24 @@ export async function extractAllInTab(
   if (!response.ok) throw new ContentScriptError(response.error);
   if (response.kind !== "all") throw new ContentScriptError("Unexpected full text response.");
   return response.extraction;
+}
+
+export async function pickTargetInTab(
+  tabId: number,
+  targetName: string,
+  targetDescription: string,
+  signal: AbortSignal,
+): Promise<ManualPickResult> {
+  const response = await sendToTab(
+    tabId,
+    { type: "jls:pickTarget", targetName, targetDescription },
+    signal,
+  );
+  if (!response.ok) throw new ContentScriptError(response.error);
+  if (response.kind !== "picked") {
+    throw new ContentScriptError("Unexpected manual selection response.");
+  }
+  return response.result;
 }
 
 export async function activateTab(tabId: number): Promise<void> {

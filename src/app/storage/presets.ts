@@ -1,5 +1,6 @@
 import { PRESET_STORE } from "../../shared/constants";
 import type { ScreeningPreset, WorkspaceData } from "../../shared/types";
+import { configFromWorkspace } from "../model/configFile";
 import { idbDelete, idbGetAll, idbPut } from "./db";
 
 export async function listPresets(): Promise<ScreeningPreset[]> {
@@ -20,25 +21,7 @@ export async function savePreset(name: string, data: WorkspaceData): Promise<Scr
     name: trimmed,
     createdAt: now,
     updatedAt: now,
-    config: {
-      urlColumnIndex: data.urlColumnIndex,
-      urlColumnName:
-        data.urlColumnIndex !== null ? (data.dataset?.columns[data.urlColumnIndex] ?? null) : null,
-      dedupeUrls: data.dedupeUrls,
-      filters: data.filters.map((filter) => ({ ...filter })),
-      targets: data.targets.map((target) => ({ ...target })),
-      checks: data.checks.map((check) => ({ ...check })),
-      settings: {
-        delayMs: data.settings.delayMs,
-        settleMs: data.settings.settleMs,
-        maxTextChars: data.settings.maxTextChars,
-        onUncertain: data.settings.onUncertain,
-        pauseOnMatch: data.settings.pauseOnMatch,
-      },
-      prefilterRule: { ...data.prefilterRule },
-      pageRule: { ...data.pageRule },
-      reuseCachedLinks: data.reuseCachedLinks,
-    },
+    config: configFromWorkspace(data),
   };
   await idbPut(PRESET_STORE, undefined, preset);
   return preset;

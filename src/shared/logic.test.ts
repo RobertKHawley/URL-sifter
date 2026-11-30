@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  allExpressionsPassed,
   compileLogic,
+  compileLogicExpressions,
   enabledChecksPassed,
+  evaluateCompiledLogicExpressions,
   evaluateLogic,
   formatLogicValue,
   LogicError,
+  normalizeLogicExpressions,
   validateLogicRule,
 } from "./logic";
 import type { LogicRefValue } from "./logic";
@@ -100,6 +104,34 @@ describe("logic rules", () => {
     expect(validateLogicRule({ expression: "", scoreThreshold: Number.NaN }, [])).toContain(
       "must be zero",
     );
+  });
+
+  it("evaluates every named expression as an additional gate", () => {
+    const expressions = [
+      { id: "a", name: "High confidence", expression: "f1", scoreThreshold: 0.5 },
+      { id: "b", name: "Reject f2", expression: "f2 > 0.5", scoreThreshold: 0 },
+    ];
+    const compiled = compileLogicExpressions(expressions, ["f1", "f2"]);
+    const results = evaluateCompiledLogicExpressions(compiled, refs);
+    expect(results.a).toMatchObject({ value: 0.8, passed: true });
+    expect(results.b).toMatchObject({ value: false, passed: false });
+    expect(allExpressionsPassed(expressions, results)).toBe(false);
+    expect(allExpressionsPassed([], {})).toBe(true);
+  });
+
+  it("normalizes a legacy single rule into a named expression", () => {
+    expect(normalizeLogicExpressions(undefined, { expression: "", scoreThreshold: 1 })).toEqual(
+      [],
+    );
+    expect(
+      normalizeLogicExpressions(
+        undefined,
+        { expression: "f1 > 0.5", scoreThreshold: 1 },
+        "legacy",
+      ),
+    ).toEqual([
+      { id: "legacy", name: "Pass rule", expression: "f1 > 0.5", scoreThreshold: 1 },
+    ]);
   });
 
   it("formats boolean and score results", () => {

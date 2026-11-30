@@ -10,11 +10,12 @@ export const DEFAULT_SETTINGS: Settings = {
   maxTextChars: 24000,
   onUncertain: "skip",
   pauseOnMatch: true,
+  selectorMode: "automatic-first",
 };
 
 export const DEFAULT_YES_THRESHOLD = 0.7;
 export const DEFAULT_NO_THRESHOLD = 0.3;
-export const DEFAULT_SCORE_THRESHOLD = 1;
+export const DEFAULT_SCORE_THRESHOLD = 0;
 
 export const EXISTS_YES_THRESHOLD = 0.7;
 export const EXISTS_NO_THRESHOLD = 0.3;
@@ -23,8 +24,9 @@ export const SELECTOR_TOP_CANDIDATES = 3;
 export const MIN_USABLE_TARGET_CHARS = 1;
 
 export const MAX_SOURCE_TEXT_BYTES = 5 * 1024 * 1024;
-export const MAX_PREVIEW_CHARS = 600;
 export const MAX_CANDIDATES = 60;
+export const MAX_CONTEXT_ENTRIES = 30;
+export const MAX_CONTEXT_ENTRY_CHARS = 120_000;
 export const MAX_SELECTOR_CACHE_ENTRIES = 250;
 export const MAX_LOG_ENTRIES = 120;
 export const MAX_DETAILED_LOG_ENTRIES = 30;

@@ -11,6 +11,7 @@ export interface SelectorCacheEntry {
   fingerprint: string;
   targetDescription: string;
   selector: string;
+  selectors?: string[];
   createdAt: number;
   lastUsedAt: number;
   hits: number;
@@ -52,18 +53,20 @@ export async function putCachedSelector(input: {
   host: string;
   fingerprint: string;
   targetDescription: string;
-  selector: string;
+  selectors: string[];
 }): Promise<SelectorCacheEntry> {
   const all = await loadEntries();
   const key = selectorCacheKey(input.host, input.fingerprint, input.targetDescription);
   const now = Date.now();
   const existing = all.find((entry) => entry.key === key);
+  const selectors = [...new Set(input.selectors.filter((selector) => selector.trim()))];
   const entry: SelectorCacheEntry = {
     key,
     host: input.host.toLocaleLowerCase(),
     fingerprint: input.fingerprint,
     targetDescription: normalizeTargetDescription(input.targetDescription),
-    selector: input.selector,
+    selector: selectors[0] ?? "",
+    selectors,
     createdAt: existing?.createdAt ?? now,
     lastUsedAt: now,
     hits: existing?.hits ?? 0,
@@ -120,7 +123,10 @@ function isEntry(value: unknown): value is SelectorCacheEntry {
     typeof entry.host === "string" &&
     typeof entry.fingerprint === "string" &&
     typeof entry.targetDescription === "string" &&
-    typeof entry.selector === "string"
+    typeof entry.selector === "string" &&
+    (entry.selectors === undefined ||
+      (Array.isArray(entry.selectors) &&
+        entry.selectors.every((selector) => typeof selector === "string")))
   );
 }
 

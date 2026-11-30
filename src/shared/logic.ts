@@ -1,5 +1,5 @@
 import { DEFAULT_SCORE_THRESHOLD } from "./constants";
-import type { LogicEvaluation, LogicRule } from "./types";
+import type { LogicEvaluation, LogicExpression, LogicRule } from "./types";
 
 export class LogicError extends Error {
   constructor(message: string) {
@@ -22,6 +22,12 @@ export interface LogicProgram {
   expression: string;
   root: LogicNode | null;
   refs: string[];
+}
+
+export interface CompiledLogicExpression {
+  id: string;
+  program: LogicProgram;
+  scoreThreshold: number;
 }
 
 export interface LogicRefValue {
@@ -59,6 +65,62 @@ export function normalizeLogicRule(rule: Partial<LogicRule> | undefined): LogicR
         ? rule.scoreThreshold
         : DEFAULT_SCORE_THRESHOLD,
   };
+}
+
+export function normalizeLogicExpressions(
+  expressions: Partial<LogicExpression>[] | undefined,
+  legacyRule?: Partial<LogicRule>,
+  legacyId = "expr_legacy",
+): LogicExpression[] {
+  if (Array.isArray(expressions)) {
+    return expressions.map((expression, index) => ({
+      id:
+        typeof expression.id === "string" && expression.id.length > 0
+          ? expression.id
+          : `expr_${index + 1}`,
+      name:
+        typeof expression.name === "string" && expression.name.trim().length > 0
+          ? expression.name
+          : `Expression ${index + 1}`,
+      ...normalizeLogicRule(expression),
+    }));
+  }
+
+  const rule = normalizeLogicRule(legacyRule);
+  if (!rule.expression.trim()) return [];
+  return [{ id: legacyId, name: "Pass rule", ...rule }];
+}
+
+export function compileLogicExpressions(
+  expressions: readonly LogicExpression[],
+  allowedRefs: Iterable<string>,
+): CompiledLogicExpression[] {
+  return expressions.map((expression) => ({
+    id: expression.id,
+    scoreThreshold: expression.scoreThreshold,
+    program: compileLogic(expression.expression, allowedRefs),
+  }));
+}
+
+export function evaluateCompiledLogicExpressions(
+  expressions: readonly CompiledLogicExpression[],
+  refs: LogicRefValue[],
+): Record<string, LogicEvaluation> {
+  return Object.fromEntries(
+    expressions.map((expression) => [
+      expression.id,
+      evaluateCompiledLogic(expression.program, refs, expression.scoreThreshold),
+    ]),
+  );
+}
+
+export function allExpressionsPassed(
+  expressions: readonly LogicExpression[],
+  results: Record<string, LogicEvaluation> | undefined,
+  legacyRule?: LogicEvaluation,
+): boolean {
+  if (expressions.length === 0) return legacyRule ? legacyRule.passed : true;
+  return expressions.every((expression) => results?.[expression.id]?.passed === true);
 }
 
 export function compileLogic(expression: string, allowedRefs: Iterable<string>): LogicProgram {
@@ -115,7 +177,7 @@ export function evaluateCompiledLogic(
 export function validateLogicRule(
   rule: LogicRule,
   allowedRefs: Iterable<string>,
-  label = "pass rule",
+  label = "expression",
 ): string | null {
   if (!Number.isFinite(rule.scoreThreshold) || rule.scoreThreshold < 0) {
     return `The ${label} score threshold must be zero or greater.`;

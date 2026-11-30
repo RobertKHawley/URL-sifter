@@ -1,8 +1,10 @@
 import { MAX_CANDIDATES } from "../shared/constants";
 import { hashString } from "../shared/hash";
+import { detectInterruptionSignal } from "../shared/interruption";
 import type {
   CandidateSummary,
   FullTextExtraction,
+  PageInterruption,
   PreparedPage,
   SelectorExtraction,
 } from "../shared/types";
@@ -48,7 +50,42 @@ const CANDIDATE_TAGS = new Set([
 const LEAF_TAGS = new Set(["P", "LI", "BLOCKQUOTE", "DD", "TD", "TH", "PRE", "ADDRESS"]);
 const SEMANTIC_TAGS = new Set(["MAIN", "ARTICLE", "SECTION"]);
 
+const SELECTABLE_BOX_TAGS = new Set([
+  "MAIN",
+  "ARTICLE",
+  "SECTION",
+  "DIV",
+  "P",
+  "LI",
+  "TD",
+  "TH",
+  "TR",
+  "TABLE",
+  "UL",
+  "OL",
+  "DL",
+  "DT",
+  "DD",
+  "FIGURE",
+  "FIGCAPTION",
+  "BLOCKQUOTE",
+  "PRE",
+  "ADDRESS",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "FORM",
+  "FIELDSET",
+  "DETAILS",
+  "SUMMARY",
+]);
+
 const HEADING_SELECTOR = "h1,h2,h3,h4,h5,h6";
+const candidateSelectors = new Map<Element, string>();
+const dynamicSelectors = new WeakMap<Element, string>();
 
 interface RawCandidate {
   element: Element;
@@ -73,6 +110,7 @@ interface ScoredCandidate {
 }
 
 export function preparePage(): PreparedPage {
+  candidateSelectors.clear();
   const raw = collectCandidates();
   const selected = selectCandidates(raw);
   const built = selected
@@ -95,26 +133,51 @@ export function preparePage(): PreparedPage {
     fingerprint: fingerprint(),
     candidates: deduped,
     bodyChars: (document.body?.innerText ?? "").length,
+    interruption: detectPageInterruption() ?? undefined,
   };
+}
+
+export function detectPageInterruption(): PageInterruption | null {
+  const text = normalizeVisibleText(
+    document.body?.innerText ?? document.documentElement?.innerText ?? "",
+  );
+  return detectInterruptionSignal({
+    url: location.href,
+    title: pageTitle(),
+    text,
+    hasChallengeFrame: Boolean(
+      document.querySelector(
+        'iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], iframe[src*="challenge"]',
+      ),
+    ),
+    hasChallengeForm: Boolean(
+      document.querySelector(
+        'form[action*="challenge"], #challenge-form, .g-recaptcha, .h-captcha, [name="cf-turnstile-response"]',
+      ),
+    ),
+  });
 }
 
 export function extractSelectors(selectors: string[], maxChars: number): SelectorExtraction[] {
   const limit = clampMaxChars(maxChars);
   return selectors.map((selector) => {
     try {
-      const matches = document.querySelectorAll(selector);
-      const element = matches[0];
-      if (!element) {
+      const matches = topLevelMatches(matchNodes(selector));
+      if (matches.length === 0) {
         return {
           selector,
           text: "",
           chars: 0,
           truncated: false,
           matches: 0,
-          error: "Selector did not match any visible element.",
+          error: "Expression did not match any visible element.",
         };
       }
-      const rawText = normalizeVisibleText(textOf(element));
+      const rawText = matches
+        .map((node) => normalizeVisibleText(textOfNode(node)))
+        .filter(Boolean)
+        .join("\n\n")
+        .trim();
       const characters = rawText.length;
       return {
         selector,
@@ -130,10 +193,47 @@ export function extractSelectors(selectors: string[], maxChars: number): Selecto
         chars: 0,
         truncated: false,
         matches: 0,
-        error: error instanceof Error ? error.message : "Selector failed.",
+        error: error instanceof Error ? error.message : "Selector or XPath expression failed.",
       };
     }
   });
+}
+
+function matchNodes(expression: string): Node[] {
+  const trimmed = expression.trim();
+  if (!trimmed) return [];
+  if (/^(?:\/|\(|\.\.?\/)/.test(trimmed)) {
+    const result = document.evaluate(
+      trimmed,
+      document,
+      null,
+      7, // XPathResult.ORDERED_NODE_SNAPSHOT_TYPE
+      null,
+    );
+    const nodes: Node[] = [];
+    for (let index = 0; index < result.snapshotLength; index += 1) {
+      const node = result.snapshotItem(index);
+      if (node) nodes.push(node);
+    }
+    return nodes;
+  }
+  return Array.from(document.querySelectorAll(trimmed));
+}
+
+function topLevelMatches(nodes: Node[]): Node[] {
+  const nodeSet = new Set(nodes);
+  return nodes.filter((node) => {
+    let parent = node.parentNode;
+    while (parent) {
+      if (nodeSet.has(parent)) return false;
+      parent = parent.parentNode;
+    }
+    return true;
+  });
+}
+
+function textOfNode(node: Node): string {
+  return node.nodeType === 1 ? textOf(node as Element) : (node.textContent ?? "");
 }
 
 export function extractAll(maxChars: number): FullTextExtraction {
@@ -287,11 +387,13 @@ function buildCandidate(element: Element, index: number): BuiltCandidate | null 
   const linkDensity = anchors.length === 0 ? 0 : Math.min(1, linkChars / Math.max(1, text.length));
   if (linkDensity > 0.75) return null;
 
+  const selector = selectorForElement(element);
+  candidateSelectors.set(element, selector);
   return {
     candidate: {
       id: `c${String(index + 1).padStart(2, "0")}`,
       tag: element.tagName.toLowerCase(),
-      selector: selectorForElement(element),
+      selector,
       heading: headingForElement(element),
       snippet: text.slice(0, 320),
       snippetEnd: text.length > 420 ? text.slice(-180) : "",
@@ -301,6 +403,98 @@ function buildCandidate(element: Element, index: number): BuiltCandidate | null 
     },
     textHash: hashString(text),
   };
+}
+
+export interface PointSelection {
+  element: Element;
+  selector: string;
+}
+
+/**
+ * Every selectable text box at a viewport point, ordered from the deepest
+ * (most specific) box outward. `elementsFromPoint` includes elements that are
+ * visually covered by a larger overlay, so those boxes stay reachable.
+ */
+export function selectionTargetsAtPoint(
+  clientX: number,
+  clientY: number,
+): PointSelection[] {
+  let hits: Element[] = [];
+  try {
+    hits =
+      typeof document.elementsFromPoint === "function"
+        ? document.elementsFromPoint(clientX, clientY)
+        : [];
+  } catch {
+    hits = [];
+  }
+  if (hits.length === 0) {
+    const hit = document.elementFromPoint(clientX, clientY);
+    if (hit) hits = [hit];
+  }
+  if (hits.length === 0) return [];
+
+  const candidates = new Map<Element, PointSelection>();
+  for (const hit of hits) {
+    let current: Element | null = hit;
+    while (current && current !== document.body && current !== document.documentElement) {
+      if (
+        SELECTABLE_BOX_TAGS.has(current.tagName) &&
+        hasSelectableText(current) &&
+        !candidates.has(current)
+      ) {
+        candidates.set(current, {
+          element: current,
+          selector:
+            candidateSelectors.get(current) ??
+            dynamicSelectors.get(current) ??
+            cacheDynamicSelector(current),
+        });
+      }
+      current = current.parentElement;
+    }
+  }
+
+  return [...candidates.values()]
+    .sort((first, second) => {
+      const depthDifference = elementDepth(second.element) - elementDepth(first.element);
+      if (depthDifference !== 0) return depthDifference;
+      return elementArea(first.element) - elementArea(second.element);
+    })
+    .slice(0, 40);
+}
+
+export function selectorAtPoint(
+  clientX: number,
+  clientY: number,
+): PointSelection | null {
+  return selectionTargetsAtPoint(clientX, clientY)[0] ?? null;
+}
+
+function cacheDynamicSelector(element: Element): string {
+  const selector = selectorForElement(element);
+  dynamicSelectors.set(element, selector);
+  return selector;
+}
+
+function hasSelectableText(element: Element): boolean {
+  return (element.textContent ?? "").trim().length > 0;
+}
+
+function elementDepth(element: Element): number {
+  let depth = 0;
+  let current: Element | null = element;
+  while (current.parentElement) {
+    depth += 1;
+    current = current.parentElement;
+  }
+  return depth;
+}
+
+function elementArea(element: Element): number {
+  const rect = element.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return Number.MAX_SAFE_INTEGER;
+  return rect.width * rect.height;
 }
 
 function isVisible(element: Element): boolean {

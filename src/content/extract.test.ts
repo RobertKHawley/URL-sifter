@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
-import { extractAll, extractSelectors, normalizeVisibleText, preparePage } from "./extract";
+import { extractAll, extractSelectors, normalizeVisibleText, preparePage, selectionTargetsAtPoint } from "./extract";
 
 interface LoadedPage {
   dom: JSDOM;
@@ -122,6 +122,31 @@ describe("page extraction", () => {
     }
   });
 
+  it("combines every CSS match and supports XPath expressions", () => {
+    const page = loadPage("item-a.html");
+    try {
+      const [css] = extractSelectors(
+        [".product-overview-card, .details-card"],
+        24_000,
+      );
+      expect(css.error).toBeUndefined();
+      expect(css.matches).toBe(2);
+      expect(css.text).toContain("Northline Audio builds calm");
+      expect(css.text).toContain("Specifications");
+
+      const [xpath] = extractSelectors(
+        ["//section[contains(concat(' ', normalize-space(@class), ' '), ' product-overview-card ')]"],
+        24_000,
+      );
+      expect(xpath.error).toBeUndefined();
+      expect(xpath.matches).toBe(1);
+      expect(xpath.text).toContain("Product overview");
+      expect(xpath.text).toContain("Availability");
+    } finally {
+      page.close();
+    }
+  });
+
   it("reports a missing selector instead of throwing", () => {
     const page = loadPage("item-a.html");
     try {
@@ -129,6 +154,24 @@ describe("page extraction", () => {
       expect(result.error).toContain("did not match");
       expect(result.text).toBe("");
       expect(result.matches).toBe(0);
+    } finally {
+      page.close();
+    }
+  });
+
+  it("offers deeper and covered boxes at the same point", () => {
+    const page = loadPage("item-a.html");
+    try {
+      const outer = document.querySelector(".product-overview-card")!;
+      const inner = document.querySelector(".stock-callout")!;
+      Object.defineProperty(document, "elementsFromPoint", {
+        configurable: true,
+        value: () => [outer, inner],
+      });
+
+      const targets = selectionTargetsAtPoint(10, 10);
+      expect(targets[0]?.element).toBe(inner);
+      expect(targets.some((target) => target.element === outer)).toBe(true);
     } finally {
       page.close();
     }

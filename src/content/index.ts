@@ -1,7 +1,8 @@
 import browser from "webextension-polyfill";
 import type { Runtime } from "webextension-polyfill";
 import type { ContentRequest, ContentResponse } from "../shared/types";
-import { extractAll, extractSelectors, preparePage } from "./extract";
+import { detectPageInterruption, extractAll, extractSelectors, preparePage } from "./extract";
+import { pickTargetBoxes } from "./selection";
 
 browser.runtime.onMessage.addListener(
   (message: unknown, sender: Runtime.MessageSender): Promise<ContentResponse> | undefined => {
@@ -17,8 +18,10 @@ function isContentRequest(value: unknown): value is ContentRequest {
   return (
     type === "jls:ping" ||
     type === "jls:prepare" ||
+    type === "jls:checkInterruption" ||
     type === "jls:extractSelectors" ||
-    type === "jls:extractAll"
+    type === "jls:extractAll" ||
+    type === "jls:pickTarget"
   );
 }
 
@@ -38,6 +41,14 @@ async function handleRequest(message: ContentRequest): Promise<ContentResponse> 
           kind: "prepared",
           page: preparePage(),
         };
+      case "jls:checkInterruption":
+        return {
+          ok: true,
+          kind: "interruption",
+          interruption: detectPageInterruption(),
+          url: location.href,
+          title: document.title,
+        };
       case "jls:extractSelectors": {
         const selectors = Array.isArray(message.selectors)
           ? message.selectors.filter((selector): selector is string => typeof selector === "string").slice(0, 20)
@@ -56,6 +67,19 @@ async function handleRequest(message: ContentRequest): Promise<ContentResponse> 
           kind: "all",
           extraction: extractAll(message.maxChars),
         };
+      case "jls:pickTarget": {
+        const result = await pickTargetBoxes(
+          message.targetName,
+          message.targetDescription,
+        );
+        return {
+          ok: true,
+          kind: "picked",
+          result,
+          url: location.href,
+          title: document.title,
+        };
+      }
     }
   } catch (error) {
     return {

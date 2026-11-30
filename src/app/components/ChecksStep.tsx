@@ -1,43 +1,37 @@
 import type { WorkspaceData } from "../../shared/types";
 import { startScreening } from "../engine/screeningController";
-import { queueFromPrefilter } from "../model/status";
+import { hasPrefilterConditions, queueFromPrefilter } from "../model/status";
 import { hasPageResults, screeningIssues } from "../model/validation";
 import { useWorkspaceStore } from "../state/workspaceStore";
-import { LogicRuleEditor } from "./LogicRuleEditor";
+import { ConditionCard } from "./ConditionCard";
+import { ExpressionListEditor } from "./ExpressionListEditor";
 import {
   ActivityIcon,
   ListChecksIcon,
   PlayIcon,
   PlusIcon,
-  RefreshIcon,
+  SparklesIcon,
   TargetIcon,
   TrashIcon,
 } from "./icons";
-import {
-  Badge,
-  Button,
-  Callout,
-  Card,
-  Details,
-  Field,
-  ThresholdControl,
-} from "./ui";
+import { Badge, Button, Callout, Card, Details, Field } from "./ui";
 
 export function ChecksStep({
   hasApiKey,
   onOpenSettings,
+  onOpenPresets,
 }: {
   hasApiKey: boolean;
   onOpenSettings: () => void;
+  onOpenPresets: () => void;
 }) {
   const state = useWorkspaceStore();
   const {
     dataset,
     targets,
     checks,
-    pageRule,
-    reuseCachedLinks,
-    settings,
+    contexts,
+    pageExpressions,
     prefilter,
     run,
     addTarget,
@@ -46,9 +40,13 @@ export function ChecksStep({
     addCheck,
     updateCheck,
     removeCheck,
-    updatePageRule,
-    setReuseCachedLinks,
-    updateSettings,
+    moveCheck,
+    duplicateCheck,
+    addPageExpression,
+    updatePageExpression,
+    removePageExpression,
+    movePageExpression,
+    duplicatePageExpression,
     setActiveStep,
   } = state;
 
@@ -67,7 +65,8 @@ export function ChecksStep({
 
   const issues = screeningIssues(state as WorkspaceData, hasApiKey);
   const queueSize = queueFromPrefilter(state as WorkspaceData).length;
-  const prefilterReady = prefilter.status === "done";
+  const prefilterReady =
+    !hasPrefilterConditions(state as WorkspaceData) || prefilter.status === "done";
   const pageResultsExist = hasPageResults(state as WorkspaceData);
 
   const handleStart = () => {
@@ -90,15 +89,29 @@ export function ChecksStep({
           <Badge tone="info">Step 3</Badge>
           <h2>Define what to extract and check</h2>
           <p>
-            Jev can find a target region on pages it has never seen. The extension gives it a short
-            list of DOM regions and caches the CSS selector it picks. Checks then run against the
-            extracted text.
+            Add optional page targets, then ask yes/no questions about their text. Selector discovery
+            can run manually, automatically, or automatic-first with a manual fallback. Checks sharing
+            the same page text and context are bundled; different contexts run in parallel.
           </p>
         </div>
         <div className="hero-mark">
           <ListChecksIcon size={40} />
         </div>
       </Card>
+
+      <Callout
+        tone="info"
+        title="Configure this stage with an AI assistant"
+        action={
+          <Button onClick={onOpenPresets}>
+            <SparklesIcon size={16} /> Open AI prompt
+          </Button>
+        }
+      >
+        Open Presets → Configure with an AI assistant to describe the targets, page checks,
+        expressions, or a complete configuration you want. The prompt includes the current
+        configuration and returns importable JSON.
+      </Callout>
 
       {!hasApiKey ? (
         <Callout
@@ -166,7 +179,7 @@ export function ChecksStep({
                 </div>
                 <Field
                   label="What should Jev find?"
-                  hint="Describe the region, not a CSS selector. Example: “the main product overview, including description and specifications”."
+                  hint="Describe the region, not a selector. Example: “the main product overview, including description and specifications”."
                 >
                   <textarea
                     className="textarea textarea--small"
@@ -186,14 +199,21 @@ export function ChecksStep({
         <Details summary="How selector discovery and caching work">
           <p>
             The page extractor builds a bounded list of visible text regions with headings and
-            snippets. Jev answers which region contains the target and whether any region fits.
-            The extension extracts the chosen CSS selector and caches it by host, page-structure
-            fingerprint, and target description. Pages with the same structure avoid the selector
-            call on later visits.
+            snippets. Automatic modes ask Jev which region contains the target and whether any
+            region fits. Manual modes bring the runner tab forward so you can click the target
+            boxes. The result is cached by host, page-structure fingerprint, and target description.
+            Pages with the same structure avoid selector discovery on later visits.
           </p>
           <p className="subtle">
-            Cached selectors are validated on every visit. A selector that no longer yields text is
-            discarded and resolved again.
+            Cached selectors are validated on every visit. A selection that no longer yields text
+            is discarded and resolved again.
+          </p>
+          <p>
+            Configure the order in Settings. The default is automatic-first: Jev resolves confident
+            targets, and the manual picker opens only for targets Jev is unsure about. In manual
+            mode, hover highlights the most specific box; Tab and Shift+Tab cycle overlapping boxes,
+            the prompt can be dragged out of the way, and Mark as error records the listing as an
+            error without saving a selector.
           </p>
         </Details>
       </Card>
@@ -203,8 +223,8 @@ export function ChecksStep({
           <div>
             <h3>Page checks</h3>
             <p>
-              Each check is one yes/no question. Questions for the same target are bundled in one
-              request, and different targets are judged in parallel.
+              Each check is one yes/no question. Checks with the same page text and context are
+              bundled in one request; different targets or contexts are judged in parallel.
             </p>
           </div>
           <Button onClick={addCheck}>
@@ -219,204 +239,41 @@ export function ChecksStep({
           </div>
         ) : (
           <div className="rule-list">
-            {checks.map((check) => (
-              <div className="rule-card" key={check.id}>
-                <div className="rule-header">
-                  <div className="rule-title">
-                    <ActivityIcon size={18} />
-                    <input
-                      className="input input--title"
-                      value={check.label}
-                      onChange={(event) => updateCheck(check.id, { label: event.target.value })}
-                      placeholder="Check label"
-                      aria-label="Check label"
-                    />
-                    <code>{check.ref}</code>
-                  </div>
-                  <div className="rule-actions">
-                    <Button
-                      size="sm"
-                      variant={check.inverted ? "primary" : "ghost"}
-                      onClick={() => updateCheck(check.id, { inverted: !check.inverted })}
-                      aria-pressed={Boolean(check.inverted)}
-                      title="Invert this check's yes/no result"
-                    >
-                      <RefreshIcon size={14} /> Flip yes/no
-                    </Button>
-                    <button
-                      className="icon-button"
-                      type="button"
-                      onClick={() => removeCheck(check.id)}
-                      aria-label={`Remove ${check.label}`}
-                    >
-                      <TrashIcon size={17} />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="form-grid form-grid--2">
-                  <Field label="Judge">
-                    <select
-                      className="select"
-                      value={check.targetId}
-                      onChange={(event) => updateCheck(check.id, { targetId: event.target.value })}
-                    >
-                      <option value="page">Full page text</option>
-                      {targets.map((target) => (
-                        <option key={target.id} value={target.id}>
-                          {target.name || "Untitled target"}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field
-                    label="Yes/no question"
-                    hint="Ask one observable question about the extracted text."
-                  >
-                    <textarea
-                      className="textarea textarea--small"
-                      rows={2}
-                      value={check.question}
-                      onChange={(event) => updateCheck(check.id, { question: event.target.value })}
-                      placeholder="Is this item currently in stock?"
-                    />
-                  </Field>
-                </div>
-
-                <ThresholdControl
-                  yesThreshold={check.yesThreshold}
-                  noThreshold={check.noThreshold}
-                  inverted={check.inverted}
-                  thresholdsEnabled={check.thresholdsEnabled !== false}
-                  onChange={(next) => updateCheck(check.id, next)}
-                  onThresholdsEnabledChange={(enabled) =>
-                    updateCheck(check.id, { thresholdsEnabled: enabled })
-                  }
-                />
-
-                <Details summary="Optional criteria for the yes and no cases">
-                  <div className="form-grid form-grid--2">
-                    <Field label="Yes means">
-                      <textarea
-                        className="textarea textarea--small"
-                        rows={2}
-                        value={check.trueCriteria}
-                        onChange={(event) =>
-                          updateCheck(check.id, { trueCriteria: event.target.value })
-                        }
-                        placeholder="The page explicitly says the item is available."
-                      />
-                    </Field>
-                    <Field label="No means">
-                      <textarea
-                        className="textarea textarea--small"
-                        rows={2}
-                        value={check.falseCriteria}
-                        onChange={(event) =>
-                          updateCheck(check.id, { falseCriteria: event.target.value })
-                        }
-                        placeholder="The page says the item is unavailable or discontinued."
-                      />
-                    </Field>
-                  </div>
-                  <p className="subtle">
-                    Fill both boxes or neither. Criteria help when the boundary is subtle.
-                  </p>
-                </Details>
-              </div>
+            {checks.map((check, index) => (
+              <ConditionCard
+                key={check.id}
+                kind="check"
+                item={check}
+                index={index}
+                total={checks.length}
+                targets={targets}
+                contexts={contexts}
+                onChange={(patch) => updateCheck(check.id, patch)}
+                onRemove={() => removeCheck(check.id)}
+                onDuplicate={() => duplicateCheck(check.id)}
+                onMove={(direction) => moveCheck(check.id, direction)}
+                onOpenSettings={onOpenSettings}
+              />
             ))}
           </div>
         )}
 
-        <LogicRuleEditor
-          title="Page pass rule"
-          description="Add an optional page-level condition. Every check with thresholds enabled must pass, and this rule must also pass. Leave it blank to use the individual checks alone."
-          rule={pageRule}
+        <ExpressionListEditor
+          title="Page expressions"
+          description="Add named, optional page-level conditions. Every check with thresholds enabled must pass, and every expression must also pass."
+          emptyText="Individual check thresholds decide the result. Add a named expression for extra logic."
+          expressions={pageExpressions}
           refs={checks.map((check) => ({
             ref: check.ref,
             label: check.label || "Untitled check",
           }))}
-          onChange={updatePageRule}
-          gateWithChecks="check"
+          stageLabel="check"
+          onAdd={addPageExpression}
+          onChange={updatePageExpression}
+          onRemove={removePageExpression}
+          onMove={movePageExpression}
+          onDuplicate={duplicatePageExpression}
         />
-      </Card>
-
-      <Card>
-        <div className="card-heading">
-          <div>
-            <h3>Run behavior</h3>
-            <p>These settings apply to the page-visiting phase.</p>
-          </div>
-        </div>
-        <div className="form-grid form-grid--4">
-          <Field label="Delay between pages" hint="Milliseconds. Keep this polite.">
-            <input
-              className="input"
-              type="number"
-              min={0}
-              max={60000}
-              step={250}
-              value={settings.delayMs}
-              onChange={(event) => updateSettings({ delayMs: Number(event.target.value) })}
-            />
-          </Field>
-          <Field label="Settle time after load" hint="Extra time for lazy content, in ms.">
-            <input
-              className="input"
-              type="number"
-              min={0}
-              max={30000}
-              step={250}
-              value={settings.settleMs}
-              onChange={(event) => updateSettings({ settleMs: Number(event.target.value) })}
-            />
-          </Field>
-          <Field label="Max text per target" hint="Characters sent to Jev. 1,000–60,000.">
-            <input
-              className="input"
-              type="number"
-              min={1000}
-              max={60000}
-              step={1000}
-              value={settings.maxTextChars}
-              onChange={(event) => updateSettings({ maxTextChars: Number(event.target.value) })}
-            />
-          </Field>
-          <Field label="When a check is uncertain" hint="The probability falls between your thresholds.">
-            <select
-              className="select"
-              value={settings.onUncertain}
-              onChange={(event) =>
-                updateSettings({ onUncertain: event.target.value === "pass" ? "pass" : "skip" })
-              }
-            >
-              <option value="skip">Treat as not passing (skip)</option>
-              <option value="pass">Treat as passing</option>
-            </select>
-          </Field>
-          <Field label="When a page matches" hint="Pause for review or keep working through the queue.">
-            <select
-              className="select"
-              value={settings.pauseOnMatch ? "pause" : "continue"}
-              onChange={(event) =>
-                updateSettings({ pauseOnMatch: event.target.value === "pause" })
-              }
-            >
-              <option value="pause">Pause and show the matched page</option>
-              <option value="continue">Continue automatically</option>
-            </select>
-          </Field>
-          <Field label="Previously screened links" hint="Applies to the pre-screen and page visit stages.">
-            <select
-              className="select"
-              value={reuseCachedLinks ? "reuse" : "again"}
-              onChange={(event) => setReuseCachedLinks(event.target.value === "reuse")}
-            >
-              <option value="again">Screen them again</option>
-              <option value="reuse">Reuse cached outcomes</option>
-            </select>
-          </Field>
-        </div>
       </Card>
 
       {issues.length > 0 ? (
@@ -447,16 +304,17 @@ export function ChecksStep({
               : "No rows are queued yet."}
           </strong>
           <span className="subtle">
-            {prefilter.status === "done"
-              ? settings.pauseOnMatch
-                ? "The run pauses when a page matches the checks and pass rule."
-                : "The run continues automatically when a page matches the checks and pass rule."
+            {prefilterReady
+              ? "A page must pass every enabled check and every page expression. Run behavior is in Settings."
               : "Finish pre-screening to build the queue."}
           </span>
         </div>
         <div className="button-row">
           <Button variant="ghost" onClick={() => setActiveStep("prefilter")}>
             Back to pre-screen
+          </Button>
+          <Button variant="ghost" onClick={onOpenSettings}>
+            Run settings
           </Button>
           <Button variant="primary" onClick={handleStart} disabled={issues.length > 0}>
             <PlayIcon size={16} /> {run.status === "idle" ? "Start screening" : "Start new screening"}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ModelInfo } from "../../shared/jev";
+import { normalizeSelectorMode } from "../../shared/selector";
 import { testTypeSafeConnection } from "../api/connection";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { clearApiKey, saveApiKey } from "../storage/apiKey";
@@ -8,7 +9,8 @@ import {
   clearSelectorCache,
   getSelectorCacheCount,
 } from "../storage/selectorCache";
-import { KeyIcon, RefreshIcon, ShieldIcon, TrashIcon } from "./icons";
+import { KeyIcon, RefreshIcon, SettingsIcon, ShieldIcon, TrashIcon } from "./icons";
+import { ContextLibrarySection } from "./ContextLibrarySection";
 import { Badge, Button, Callout, Field, Modal } from "./ui";
 
 export function SettingsDialog({
@@ -24,6 +26,8 @@ export function SettingsDialog({
 }) {
   const settings = useWorkspaceStore((state) => state.settings);
   const updateSettings = useWorkspaceStore((state) => state.updateSettings);
+  const reuseCachedLinks = useWorkspaceStore((state) => state.reuseCachedLinks);
+  const setReuseCachedLinks = useWorkspaceStore((state) => state.setReuseCachedLinks);
   const [keyInput, setKeyInput] = useState("");
   const [replaceKey, setReplaceKey] = useState(!hasApiKey);
   const [showKey, setShowKey] = useState(false);
@@ -114,7 +118,7 @@ export function SettingsDialog({
       open={open}
       onClose={onClose}
       title="Settings"
-      subtitle="TypeSafe connection, encryption, and local data."
+      subtitle="TypeSafe connection, run behavior, reusable contexts, and local data."
       wide
     >
       <div className="settings-stack">
@@ -232,24 +236,138 @@ export function SettingsDialog({
 
         <section className="settings-section">
           <div className="settings-heading">
+            <SettingsIcon size={20} />
+            <div>
+              <h3>Run behavior</h3>
+              <p>Navigation timing, uncertainty policy, and cache handling for screening runs.</p>
+            </div>
+          </div>
+          <div className="form-grid form-grid--2">
+            <Field label="Delay between pages" hint="Milliseconds. Keep this polite.">
+              <input
+                className="input"
+                type="number"
+                min={0}
+                max={60000}
+                step={250}
+                value={settings.delayMs}
+                onChange={(event) => updateSettings({ delayMs: Number(event.target.value) })}
+              />
+            </Field>
+            <Field label="Settle time after load" hint="Extra time for lazy content, in ms.">
+              <input
+                className="input"
+                type="number"
+                min={0}
+                max={30000}
+                step={250}
+                value={settings.settleMs}
+                onChange={(event) => updateSettings({ settleMs: Number(event.target.value) })}
+              />
+            </Field>
+            <Field label="Max text per target" hint="Characters sent to Jev. 1,000–60,000.">
+              <input
+                className="input"
+                type="number"
+                min={1000}
+                max={60000}
+                step={1000}
+                value={settings.maxTextChars}
+                onChange={(event) =>
+                  updateSettings({ maxTextChars: Number(event.target.value) })
+                }
+              />
+            </Field>
+            <Field
+              label="When a check is uncertain"
+              hint="The probability falls between your thresholds."
+            >
+              <select
+                className="select"
+                value={settings.onUncertain}
+                onChange={(event) =>
+                  updateSettings({
+                    onUncertain: event.target.value === "pass" ? "pass" : "skip",
+                  })
+                }
+              >
+                <option value="skip">Treat as not passing (skip)</option>
+                <option value="pass">Treat as passing</option>
+              </select>
+            </Field>
+            <Field
+              label="When a page matches"
+              hint="Pause for review or keep working through the queue."
+            >
+              <select
+                className="select"
+                value={settings.pauseOnMatch ? "pause" : "continue"}
+                onChange={(event) =>
+                  updateSettings({ pauseOnMatch: event.target.value === "pause" })
+                }
+              >
+                <option value="pause">Pause and show the matched page</option>
+                <option value="continue">Continue automatically</option>
+              </select>
+            </Field>
+            <Field
+              label="Page target selection"
+              hint="Automatic-first tries Jev, then asks you to click boxes when Jev is unsure. Manual-first does the reverse. Both modes share the selector cache."
+            >
+              <select
+                className="select"
+                value={settings.selectorMode}
+                onChange={(event) =>
+                  updateSettings({
+                    selectorMode: normalizeSelectorMode(event.target.value),
+                  })
+                }
+              >
+                <option value="manual">Manual only</option>
+                <option value="manual-first">Manual first, then automatic</option>
+                <option value="automatic">Automatic only</option>
+                <option value="automatic-first">Automatic first, then manual (default)</option>
+              </select>
+            </Field>
+            <Field
+              label="Previously screened links"
+              hint="Applies to the pre-screen and page visit stages."
+            >
+              <select
+                className="select"
+                value={reuseCachedLinks ? "reuse" : "again"}
+                onChange={(event) => setReuseCachedLinks(event.target.value === "reuse")}
+              >
+                <option value="again">Screen them again</option>
+                <option value="reuse">Reuse cached outcomes</option>
+              </select>
+            </Field>
+          </div>
+        </section>
+
+        <ContextLibrarySection />
+
+        <section className="settings-section">
+          <div className="settings-heading">
             <ShieldIcon size={20} />
             <div>
               <h3>Selector cache</h3>
               <p>
-                Cached CSS selectors are keyed by host, page-structure fingerprint, and target
-                description. They are validated on every visit.
+                Cached target selections from manual and automatic modes are keyed by host,
+                page-structure fingerprint, and target description. They are validated on every
+                visit.
               </p>
             </div>
           </div>
           <div className="saved-key">
             <div>
-              <strong>{cacheCount.toLocaleString()} cached selectors</strong>
+              <strong>{cacheCount.toLocaleString()} cached selections</strong>
               <p className="subtle">Stored locally in <code>chrome.storage.local</code>.</p>
             </div>
             <Button
               variant="danger"
               onClick={() => {
-                if (!window.confirm("Clear all cached CSS selectors?")) return;
+                if (!window.confirm("Clear all cached target selections?")) return;
                 void clearSelectorCache().then(() => setCacheCount(0));
               }}
               disabled={cacheCount === 0}
@@ -265,8 +383,8 @@ export function SettingsDialog({
             <div>
               <h3>Link cache</h3>
               <p>
-                Stores whether a link was previously filtered out, matched, or skipped. Choose in
-                the pre-screen step whether cached outcomes are reused.
+                Stores whether a link was previously filtered out, matched, or skipped. The cache
+                policy is configured under Run behavior above.
               </p>
             </div>
           </div>
@@ -306,8 +424,8 @@ export function SettingsDialog({
               IndexedDB, so another website cannot read the key material.
             </li>
             <li>
-              Results, the TSV source, cached selectors, link outcomes, and presets stay in this
-              browser. Exported TSV/JSON files are created locally.
+              Results, the TSV source, cached selectors, saved contexts, link outcomes, and presets
+              stay in this browser. Exported TSV/JSON files are created locally.
             </li>
             <li>
               The runner visits URLs from your data. Add a delay and only run this against sources you

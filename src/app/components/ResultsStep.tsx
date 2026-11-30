@@ -1,25 +1,35 @@
 import { useMemo, useState } from "react";
 import { formatProbability, resultVerdictLabel } from "../../shared/decision";
-import { formatLogicValue } from "../../shared/logic";
+import { isRuleFilter } from "../../shared/filterRule";
 import { parseHttpUrl } from "../../shared/url";
 import type { PageResult, RowState, WorkspaceData } from "../../shared/types";
 import {
   buildExportTable,
   buildJsonExport,
+  toCsv,
   toTsv,
 } from "../model/export";
-import { skipPageManually } from "../engine/screeningController";
+import { markPageAsError, retryPageVisit, skipPageManually } from "../engine/screeningController";
 import { prefilterIsStale, runIsStale } from "../model/signatures";
 import { overallRowStatus, summaryCounts } from "../model/status";
 import { useWorkspaceStore } from "../state/workspaceStore";
+import { ExpressionResults } from "./ExpressionResults";
 import {
+  ColumnResizeHandle,
+  RowResizeHandle,
+  useResizableTable,
+} from "./tableResize";
+import {
+  AlertIcon,
   ChartIcon,
   CheckIcon,
   ChevronDownIcon,
   CopyIcon,
   DownloadIcon,
   ExternalIcon,
+  RefreshIcon,
   SearchIcon,
+  SpinnerIcon,
 } from "./icons";
 import {
   Badge,
@@ -33,15 +43,32 @@ import {
 } from "./ui";
 
 type ResultFilter = "all" | "matched" | "skipped" | "filtered" | "problems" | "unvisited";
+type ExportFormat = "tsv" | "csv" | "json";
 
 export function ResultsStep() {
   const state = useWorkspaceStore();
-  const { dataset, rows, filters, targets, checks, urlColumnIndex } = state;
+  const {
+    dataset,
+    rows,
+    filters,
+    targets,
+    checks,
+    prefilterExpressions,
+    pageExpressions,
+    urlColumnIndex,
+    run,
+    updateRun,
+  } = state;
   const [filter, setFilter] = useState<ResultFilter>("all");
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState<number | null>(null);
   const [visibleCount, setVisibleCount] = useState(50);
+  const [exportFormat, setExportFormat] = useState<ExportFormat>("tsv");
   const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
+  const resizable = useResizableTable(
+    dataset ? dataset.columns.length + 4 : 0,
+    state.sourceText,
+  );
 
   const table = useMemo(() => buildExportTable(state as WorkspaceData), [state]);
   const summary = summaryCounts(state as WorkspaceData);
@@ -77,7 +104,13 @@ export function ResultsStep() {
     );
   }
 
-  const download = (text: string, extension: "tsv" | "json", type: string) => {
+  const exportText = (format: ExportFormat): string => {
+    if (format === "json") return buildJsonExport(state as WorkspaceData);
+    if (format === "csv") return toCsv(table);
+    return toTsv(table);
+  };
+
+  const download = (text: string, extension: ExportFormat, type: string) => {
     const blob = new Blob([text], { type });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
@@ -89,9 +122,19 @@ export function ResultsStep() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const copyTsv = async () => {
+  const handleDownload = () => {
+    const type =
+      exportFormat === "json"
+        ? "application/json"
+        : exportFormat === "csv"
+          ? "text/csv"
+          : "text/tab-separated-values";
+    download(exportText(exportFormat), exportFormat, type);
+  };
+
+  const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(toTsv(table));
+      await navigator.clipboard.writeText(exportText(exportFormat));
       setCopyState("copied");
       setTimeout(() => setCopyState("idle"), 2000);
     } catch {
@@ -101,6 +144,25 @@ export function ResultsStep() {
 
   const prefilterStale = prefilterIsStale(state as WorkspaceData);
   const pageRunStale = runIsStale(state as WorkspaceData);
+  const retryBusy = run.retryingRow !== undefined;
+  const retryAllowed = run.status !== "running" && !retryBusy;
+
+  const retryRow = (rowIndex: number) => {
+    if (run.status === "running" || run.retryingRow !== undefined) return;
+    void retryPageVisit(rowIndex);
+  };
+
+  const markRowError = (rowIndex: number) => {
+    if (run.status === "running" || run.retryingRow !== undefined) return;
+    if (
+      !window.confirm(
+        "Mark this listing as an error? Its cached selector and cached link outcome will be removed.",
+      )
+    ) {
+      return;
+    }
+    void markPageAsError(rowIndex);
+  };
 
   return (
     <div className="step-stack">
@@ -109,8 +171,8 @@ export function ResultsStep() {
           <Badge tone="info">Step 5</Badge>
           <h2>Results are part of the original data</h2>
           <p>
-            Every filter decision and page check adds a column. Download the augmented TSV for a
-            spreadsheet, or take the JSON for further processing.
+            Every filter decision and page check adds a column. Download or copy the augmented
+            table as TSV or CSV, or take the JSON for further processing.
           </p>
         </div>
         <div className="hero-mark">
@@ -120,15 +182,32 @@ export function ResultsStep() {
 
       {prefilterStale ? (
         <Callout tone="warning" title="Pre-screen results are stale">
-          The filters, pass rule, cache policy, URL column, data, or TypeSafe model changed after
+          The filters, expressions, cache policy, URL column, data, or TypeSafe model changed after
           pre-screening. Re-run pre-screening if you need results that match the current
           configuration.
         </Callout>
       ) : null}
       {pageRunStale ? (
         <Callout tone="warning" title="Page results are stale">
-          Targets, checks, pass rules, thresholds, the cache policy, or the TypeSafe model changed
+          Targets, checks, expressions, thresholds, the cache policy, or the TypeSafe model changed
           after the page run. Start a new run to refresh them.
+        </Callout>
+      ) : null}
+      {run.retryError ? (
+        <Callout
+          tone="error"
+          title="Could not retry the page"
+          action={
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => updateRun({ retryError: undefined })}
+            >
+              Dismiss
+            </Button>
+          }
+        >
+          <span className="pre-wrap">{run.retryError}</span>
         </Callout>
       ) : null}
 
@@ -169,15 +248,27 @@ export function ResultsStep() {
             </p>
           </div>
           <div className="button-row">
-            <Button onClick={() => download(toTsv(table), "tsv", "text/tab-separated-values")}>
-              <DownloadIcon size={16} /> Download TSV
+            <label className="export-format">
+              <span>Format</span>
+              <select
+                className="select"
+                value={exportFormat}
+                onChange={(event) => {
+                  setExportFormat(event.target.value as ExportFormat);
+                  setCopyState("idle");
+                }}
+              >
+                <option value="tsv">TSV</option>
+                <option value="csv">CSV</option>
+                <option value="json">JSON</option>
+              </select>
+            </label>
+            <Button onClick={handleDownload}>
+              <DownloadIcon size={16} /> Download {exportFormat.toUpperCase()}
             </Button>
-            <Button onClick={() => download(buildJsonExport(state as WorkspaceData), "json", "application/json")}>
-              <DownloadIcon size={16} /> Download JSON
-            </Button>
-            <Button variant="ghost" onClick={() => void copyTsv()}>
+            <Button variant="ghost" onClick={() => void handleCopy()}>
               {copyState === "copied" ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
-              {copyState === "copied" ? "Copied" : "Copy TSV"}
+              {copyState === "copied" ? "Copied" : `Copy ${exportFormat.toUpperCase()}`}
             </Button>
           </div>
         </div>
@@ -228,18 +319,42 @@ export function ResultsStep() {
           </EmptyState>
         ) : (
           <div className="table-scroll table-scroll--results">
-            <table className="data-table results-table">
+            <table
+              ref={resizable.tableRef}
+              style={resizable.tableStyle}
+              className="data-table results-table data-table--resizable"
+            >
+              {resizable.colgroup}
               <thead>
                 <tr>
-                  <th className="row-number">#</th>
-                  <th>Status</th>
-                  <th>Checks</th>
+                  <th className="row-number">
+                    #
+                    <ColumnResizeHandle index={0} onStart={resizable.startColumnResize} />
+                  </th>
+                  <th>
+                    Status
+                    <ColumnResizeHandle index={1} onStart={resizable.startColumnResize} />
+                  </th>
+                  <th>
+                    Checks
+                    <ColumnResizeHandle index={2} onStart={resizable.startColumnResize} />
+                  </th>
                   {dataset.columns.map((column, index) => (
                     <th key={`${column}_${index}`} className={index === urlColumnIndex ? "url-column" : ""}>
                       {column}
+                      <ColumnResizeHandle
+                        index={3 + index}
+                        onStart={resizable.startColumnResize}
+                      />
                     </th>
                   ))}
-                  <th />
+                  <th>
+                    Actions
+                    <ColumnResizeHandle
+                      index={dataset.columns.length + 3}
+                      onStart={resizable.startColumnResize}
+                    />
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -260,6 +375,13 @@ export function ResultsStep() {
                       onToggle={() => setExpanded(isExpanded ? null : index)}
                       filters={filters}
                       targets={targets}
+                      prefilterExpressions={prefilterExpressions}
+                      pageExpressions={pageExpressions}
+                      onRetry={() => retryRow(index)}
+                      onMarkError={() => markRowError(index)}
+                      retrying={run.retryingRow === index}
+                      retryAllowed={retryAllowed}
+                      resizable={resizable}
                     />
                   );
                 })}
@@ -278,7 +400,7 @@ export function ResultsStep() {
 
         {copyState === "error" ? (
           <Callout tone="error" title="Could not copy">
-            Clipboard access was denied. Use Download TSV instead.
+            Clipboard access was denied. Use Download instead.
           </Callout>
         ) : null}
       </Card>
@@ -298,17 +420,23 @@ export function ResultsStep() {
             checks.
           </li>
           <li>
-            <code>__prefilter_rule</code> and <code>__page_rule</code> record the pass-rule result;
-            the matching <code>_pass</code> columns record the boolean decision. A flipped filter or
-            check uses its effective probability, so <code>1 - Jev</code>.
+            <code>__prefilter_rule</code> and <code>__page_rule</code> summarize every named
+            expression; the matching <code>_pass</code> columns record whether all of them passed.
+            Each expression also exports its own value and pass columns. A flipped filter or check
+            uses its effective probability, so <code>1 - Jev</code>.
+          </li>
+          <li>
+            A verdict of <code>Off</code> means thresholds were disabled for that filter or check.
+            Its probability column is still exported.
           </li>
           <li>
             <code>__cache_status</code> shows whether the row reused a previously cached link
             outcome, and <code>__cache_checked_at</code> records when it was cached.
           </li>
           <li>
-            <code>Target: …</code> columns record the cached CSS selector, extraction source, and
-            character count for each configured target.
+            <code>Target: …</code> columns record the cached CSS selector, extraction source,
+            character count, and full extracted text for each configured target.{" "}
+            <code>__page_text</code> contains the full-page extraction when one was used.
           </li>
         </ul>
       </Details>
@@ -328,6 +456,13 @@ function ResultRow({
   onToggle,
   filters,
   targets,
+  prefilterExpressions,
+  pageExpressions,
+  onRetry,
+  onMarkError,
+  retrying,
+  retryAllowed,
+  resizable,
 }: {
   rowIndex: number;
   cells: string[];
@@ -340,20 +475,42 @@ function ResultRow({
   onToggle: () => void;
   filters: WorkspaceData["filters"];
   targets: WorkspaceData["targets"];
+  prefilterExpressions: WorkspaceData["prefilterExpressions"];
+  pageExpressions: WorkspaceData["pageExpressions"];
+  onRetry: () => void;
+  onMarkError: () => void;
+  retrying: boolean;
+  retryAllowed: boolean;
+  resizable: ReturnType<typeof useResizableTable>;
 }) {
   const page = row?.page;
+  const hasUrl = urlColumnIndex !== null && Boolean(cells[urlColumnIndex]?.trim());
+  const visibleChecks = page
+    ? checks.filter((check) => {
+        const result = page.checks[check.id];
+        return result && result.outcome !== "unscored";
+      })
+    : [];
   return (
     <>
-      <tr className="result-row" onClick={onToggle} title="Open row details">
-        <td className="row-number">{rowIndex + 1}</td>
+      <tr
+        className={`result-row ${resizable.rowClassName(rowIndex)}`.trim()}
+        style={resizable.rowStyle(rowIndex)}
+        onClick={onToggle}
+        title="Open row details"
+      >
+        <td className="row-number">
+          {rowIndex + 1}
+          <RowResizeHandle rowKey={rowIndex} onStart={resizable.startRowResize} />
+        </td>
         <td>
           <StatusBadge status={status} />
         </td>
         <td>
           <div className="mini-checks">
-            {page
-              ? checks.map((check) => {
-                  const result = page.checks[check.id];
+            {visibleChecks.length > 0
+              ? visibleChecks.map((check) => {
+                  const result = page?.checks[check.id];
                   return (
                     <Badge
                       key={check.id}
@@ -366,9 +523,7 @@ function ResultRow({
                               ? "bad"
                               : result.outcome === "uncertain"
                                 ? "warn"
-                                : result.outcome === "unscored"
-                                  ? "neutral"
-                                  : "bad"
+                                : "bad"
                       }
                       title={
                         result?.probability === undefined
@@ -389,18 +544,50 @@ function ResultRow({
           </td>
         ))}
         <td>
-          <button
-            className="icon-button"
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggle();
-            }}
-            aria-label="Toggle row details"
-            aria-expanded={expanded}
-          >
-            <ChevronDownIcon size={17} className={expanded ? "rotated" : ""} />
-          </button>
+          <div className="row-actions">
+            <button
+              className="icon-button"
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onRetry();
+              }}
+              disabled={!hasUrl || !retryAllowed}
+              aria-label={`Retry visit and evaluation for row ${rowIndex + 1}`}
+              title={
+                hasUrl
+                  ? "Visit this URL again and rerun its page checks"
+                  : "This row has no URL"
+              }
+            >
+              {retrying ? <SpinnerIcon size={16} /> : <RefreshIcon size={16} />}
+            </button>
+            <button
+              className="icon-button"
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onMarkError();
+              }}
+              disabled={!page || !retryAllowed}
+              aria-label={`Mark row ${rowIndex + 1} as an error`}
+              title="Mark this listing as an error and remove cached outcomes"
+            >
+              <AlertIcon size={16} />
+            </button>
+            <button
+              className="icon-button"
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggle();
+              }}
+              aria-label="Toggle row details"
+              aria-expanded={expanded}
+            >
+              <ChevronDownIcon size={17} className={expanded ? "rotated" : ""} />
+            </button>
+          </div>
         </td>
       </tr>
       {expanded ? (
@@ -413,6 +600,12 @@ function ResultRow({
               checks={checks}
               targets={targets}
               page={page}
+              prefilterExpressions={prefilterExpressions}
+              pageExpressions={pageExpressions}
+              onRetry={onRetry}
+              onMarkError={onMarkError}
+              retrying={retrying}
+              retryAllowed={retryAllowed && hasUrl}
             />
           </td>
         </tr>
@@ -428,6 +621,12 @@ function RowDetail({
   checks,
   targets,
   page,
+  prefilterExpressions,
+  pageExpressions,
+  onRetry,
+  onMarkError,
+  retrying,
+  retryAllowed,
 }: {
   rowIndex: number;
   row: RowState | undefined;
@@ -435,6 +634,12 @@ function RowDetail({
   checks: WorkspaceData["checks"];
   targets: WorkspaceData["targets"];
   page: PageResult | undefined;
+  prefilterExpressions: WorkspaceData["prefilterExpressions"];
+  pageExpressions: WorkspaceData["pageExpressions"];
+  onRetry: () => void;
+  onMarkError: () => void;
+  retrying: boolean;
+  retryAllowed: boolean;
 }) {
   return (
     <div className="row-detail">
@@ -448,14 +653,13 @@ function RowDetail({
                 {row.prefilter.cached ? ` · reused cached ${row.prefilter.cached} outcome` : ""}
               </p>
               {row.prefilter.note ? <p className="subtle">{row.prefilter.note}</p> : null}
-              {row.prefilter.rule ? (
-                <div className="detail-check">
-                  <div>
-                    <strong>Pre-screen pass rule</strong>
-                    <span className="subtle">{formatLogicValue(row.prefilter.rule)}</span>
-                  </div>
-                  <OutcomeBadge outcome={row.prefilter.rule.passed ? "pass" : "fail"} />
-                </div>
+              {prefilterExpressions.length > 0 || row.prefilter.rule ? (
+                <ExpressionResults
+                  expressions={prefilterExpressions}
+                  rules={row.prefilter.rules}
+                  legacyRule={row.prefilter.rule}
+                  layout="stack"
+                />
               ) : null}
               {filters.map((filter) => {
                 const result = row.prefilter?.checks[filter.id];
@@ -464,7 +668,11 @@ function RowDetail({
                   <div className="detail-check" key={filter.id}>
                     <div>
                       <strong>{filter.label}</strong>
-                      <span className="subtle">{formatProbability(result.probability)}</span>
+                      <span className="subtle">
+                        {isRuleFilter(filter)
+                          ? result.value || "—"
+                          : formatProbability(result.probability)}
+                      </span>
                     </div>
                     <OutcomeBadge
                       outcome={result.outcome}
@@ -483,6 +691,26 @@ function RowDetail({
 
         <section>
           <h4>Page checks</h4>
+          <div className="button-row detail-actions">
+            <Button
+              size="sm"
+              onClick={onRetry}
+              disabled={!retryAllowed}
+              loading={retrying}
+            >
+              <RefreshIcon size={14} /> {retrying ? "Retrying page" : "Retry visit and evaluation"}
+            </Button>
+            {page ? (
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={onMarkError}
+                disabled={!retryAllowed}
+              >
+                <AlertIcon size={14} /> Mark as error
+              </Button>
+            ) : null}
+          </div>
           {page ? (
             <>
               <p className="subtle">
@@ -516,17 +744,13 @@ function RowDetail({
                   </Button>
                 ) : null}
               </div>
-              {page.rule ? (
-                <div className="detail-check">
-                  <div>
-                    <strong>Page pass rule</strong>
-                    <span className="subtle">
-                      {formatLogicValue(page.rule)}
-                      {page.rule.kind === "score" ? ` · threshold ${page.rule.threshold}` : ""}
-                    </span>
-                  </div>
-                  <OutcomeBadge outcome={page.rule.passed ? "pass" : "fail"} />
-                </div>
+              {pageExpressions.length > 0 || page.rule ? (
+                <ExpressionResults
+                  expressions={pageExpressions}
+                  rules={page.rules}
+                  legacyRule={page.rule}
+                  layout="stack"
+                />
               ) : null}
               {checks.map((check) => {
                 const result = page.checks[check.id];
@@ -567,7 +791,11 @@ function RowDetail({
                     {extraction.source} · {extraction.chars.toLocaleString()} chars
                     {extraction.truncated ? " · truncated" : ""}
                   </span>
-                  {extraction.selector ? <code className="selector-code">{extraction.selector}</code> : null}
+                  {extraction.selectors?.length ? (
+                    <code className="selector-code">{extraction.selectors.join("\n")}</code>
+                  ) : extraction.selector ? (
+                    <code className="selector-code">{extraction.selector}</code>
+                  ) : null}
                   {extraction.note ? <p className="subtle">{extraction.note}</p> : null}
                 </div>
               </div>
@@ -576,7 +804,7 @@ function RowDetail({
             <p className="subtle">No extraction recorded.</p>
           )}
           {page?.previews ? (
-            <Details summary="Extracted text preview">
+            <Details summary="Full extracted text">
               {Object.entries(page.previews).map(([key, preview]) => (
                 <div key={key} className="preview-block">
                   <span className="payload-label">
@@ -608,7 +836,8 @@ function matchesFilter(filter: ResultFilter, status: ReturnType<typeof overallRo
         status === "invalid_url" ||
         status === "no_url" ||
         status === "duplicate_url" ||
-        status === "error"
+        status === "error" ||
+        status === "blocked"
       );
     case "unvisited":
       return (

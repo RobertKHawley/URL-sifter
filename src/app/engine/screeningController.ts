@@ -1,33 +1,51 @@
 import browser from "webextension-polyfill";
 import { isJevError, JevClient, JevError, sleep } from "../../api/jev";
-import { MAX_PREVIEW_CHARS } from "../../shared/constants";
-import { evaluateProbability, passesScreen } from "../../shared/decision";
+import {
+  evaluateProbability,
+  formatProbability,
+  passesScreen,
+} from "../../shared/decision";
 import type { NoulAnswer } from "../../shared/jev";
 import {
-  compileLogic,
+  allExpressionsPassed,
+  compileLogicExpressions,
   enabledChecksPassed,
-  evaluateCompiledLogic,
+  evaluateCompiledLogicExpressions,
   formatLogicValue,
 } from "../../shared/logic";
-import { buildCheckQuestionPlan } from "../../shared/questions";
+import type { CompiledLogicExpression } from "../../shared/logic";
+import { buildCheckQuestionPlan, groupChecksByPageContext } from "../../shared/questions";
 import type {
   Check,
   CheckResult,
+  ContextEntry,
   FullTextExtraction,
   LogicEvaluation,
+  LogicExpression,
+  PageInterruption,
   PageResult,
   PreparedPage,
+  SelectorExtraction,
   Settings,
   TargetExtraction,
   TargetSpec,
 } from "../../shared/types";
+import { EXISTS_YES_THRESHOLD } from "../../shared/constants";
 import { runSignature } from "../model/signatures";
-import { queueFromPrefilter } from "../model/status";
-import { screeningIssues } from "../model/validation";
+import { queueFromPrefilter, rowUrl } from "../model/status";
+import {
+  checkIssues,
+  dataIssues,
+  logicIssues,
+  screeningIssues,
+  settingsIssues,
+  targetIssues,
+} from "../model/validation";
 import { logActivity } from "../state/activityLogStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { getApiKey } from "../storage/apiKey";
-import { putCachedLink } from "../storage/linkCache";
+import { deleteCachedLink, putCachedLink } from "../storage/linkCache";
+import { parseHttpUrl } from "../../shared/url";
 import {
   deleteCachedSelector,
   getCachedSelector,
@@ -35,13 +53,17 @@ import {
 } from "../storage/selectorCache";
 import {
   activateTab,
+  checkInterruptionInTab,
   ensureRunnerTab,
   extractAllInTab,
   extractSelectorsInTab,
   navigateAndWait,
+  pickTargetInTab,
   preparePageInTab,
 } from "./contentBridge";
 import { resolveSelectorsWithJev } from "./selectorResolver";
+import type { SelectorResolution } from "./selectorResolver";
+import { selectorModePlan } from "../../shared/selector";
 
 type ActiveIntent = "pause" | "stop" | "tab_closed" | null;
 
@@ -50,10 +72,211 @@ interface UsageTotals {
   output: number;
 }
 
+export class ManualSelectionError extends Error {
+  readonly targetName: string;
+
+  constructor(targetName: string, detail?: string) {
+    super(
+      `Manual selection for “${targetName}” was marked as an error.${
+        detail ? ` ${detail}` : ""
+      }`,
+    );
+    this.name = "ManualSelectionError";
+    this.targetName = targetName;
+  }
+}
+
 interface PageExtractionOutcome {
   texts: Record<string, string>;
   extractions: Record<string, TargetExtraction>;
   pageExtraction?: FullTextExtraction;
+}
+
+interface EvaluatedPage {
+  kind: "evaluated";
+  prepared: PreparedPage;
+  page: PageResult;
+  passed: boolean;
+  checkResults: Record<string, CheckResult>;
+  evaluations: Record<string, LogicEvaluation>;
+  failureText: string;
+}
+
+interface BlockedPage {
+  kind: "blocked";
+  prepared: PreparedPage;
+  interruption: PageInterruption;
+}
+
+type PageVisitOutcome = EvaluatedPage | BlockedPage;
+
+async function visitAndEvaluatePage(input: {
+  client: JevClient;
+  tabId: number;
+  url: string;
+  targets: TargetSpec[];
+  checks: Check[];
+  contexts: ContextEntry[];
+  settings: Settings;
+  pageExpressions: LogicExpression[];
+  expressionPrograms: CompiledLogicExpression[];
+  startedAt: number;
+  signal: AbortSignal;
+  usage: UsageTotals;
+  onPrepared?: (prepared: PreparedPage) => void;
+}): Promise<PageVisitOutcome> {
+  const {
+    client,
+    tabId,
+    url,
+    targets,
+    checks,
+    contexts,
+    settings,
+    pageExpressions,
+    expressionPrograms,
+    startedAt,
+    signal,
+    usage,
+    onPrepared,
+  } = input;
+
+  await navigateAndWait(tabId, url, signal);
+  await sleep(settings.settleMs, signal);
+  const prepared = await preparePageInTab(tabId, signal);
+  onPrepared?.(prepared);
+
+  if (prepared.interruption) {
+    return { kind: "blocked", prepared, interruption: prepared.interruption };
+  }
+
+  const extraction = await extractPageContent({
+    client,
+    tabId,
+    prepared,
+    targets,
+    checks,
+    settings,
+    signal,
+    usage,
+  });
+  if (!Object.values(extraction.texts).some((text) => text.trim().length > 0)) {
+    throw new Error("No visible text was found for this page's targets.");
+  }
+
+  const lateInterruption = await checkInterruptionInTab(tabId, signal);
+  if (lateInterruption) {
+    return { kind: "blocked", prepared, interruption: lateInterruption };
+  }
+
+  const checkResults = await runPageChecks({
+    client,
+    prepared,
+    checks,
+    targets,
+    contexts,
+    texts: extraction.texts,
+    settings,
+    signal,
+    usage,
+  });
+
+  const previews = buildPreviews(extraction.texts);
+  const extractionNote = [
+    extraction.pageExtraction?.truncated
+      ? "The full page text was truncated before checks."
+      : "",
+    Object.values(extraction.extractions).some((item) => item.truncated)
+      ? "At least one extracted target was truncated."
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const pageBase: PageResult = {
+    status: "skipped",
+    visitedUrl: prepared.url,
+    pageTitle: prepared.title,
+    checks: checkResults,
+    extractions: extraction.extractions,
+    previews,
+    startedAt,
+    finishedAt: Date.now(),
+  };
+
+  const checkError = checks.find((check) => checkResults[check.id]?.outcome === "error");
+  if (checkError) {
+    const message = checkResults[checkError.id]?.error ?? "A page check could not run.";
+    return {
+      kind: "evaluated",
+      prepared,
+      page: {
+        ...pageBase,
+        status: "error",
+        error: message,
+        note: extractionNote || undefined,
+      },
+      passed: false,
+      checkResults,
+      evaluations: {},
+      failureText: "",
+    };
+  }
+
+  const refValues = checks.map((check) => {
+    const result = checkResults[check.id];
+    const enabled = check.thresholdsEnabled !== false;
+    return {
+      ref: check.ref,
+      score: result?.probability ?? 0,
+      passed: enabled && result ? passesScreen(result.outcome, settings.onUncertain) : false,
+      enabled,
+    };
+  });
+  const evaluations = evaluateCompiledLogicExpressions(expressionPrograms, refValues);
+  const checksPassed = enabledChecksPassed(refValues);
+  const expressionsPassed = allExpressionsPassed(pageExpressions, evaluations);
+  const passed = checksPassed && expressionsPassed;
+  const passNote =
+    pageExpressions.length > 0
+      ? `All enabled page checks passed; ${pageExpressions.length} expression${pageExpressions.length === 1 ? "" : "s"} passed.`
+      : "All enabled page checks passed.";
+
+  const failing = passed
+    ? []
+    : checks
+        .filter((check) => {
+          if (check.thresholdsEnabled === false) return false;
+          const result = checkResults[check.id];
+          return !result || !passesScreen(result.outcome, settings.onUncertain);
+        })
+        .map((check) => check.label);
+  const failureParts: string[] = [];
+  if (failing.length) failureParts.push(`Failed: ${failing.join(", ")}.`);
+  for (const expression of pageExpressions) {
+    const evaluation = evaluations[expression.id];
+    if (!evaluation || evaluation.passed) continue;
+    failureParts.push(
+      evaluation.kind === "score"
+        ? `Expression “${expression.name}” scored ${formatLogicValue(evaluation)}, below ${evaluation.threshold}.`
+        : `Expression “${expression.name}” returned false.`,
+    );
+  }
+  const failureText = failureParts.join(" ");
+
+  return {
+    kind: "evaluated",
+    prepared,
+    page: {
+      ...pageBase,
+      rules: evaluations,
+      status: passed ? "matched" : "skipped",
+      note: [extractionNote, passed ? passNote : failureText].filter(Boolean).join(" "),
+    },
+    passed,
+    checkResults,
+    evaluations,
+    failureText,
+  };
 }
 
 let activeController: AbortController | null = null;
@@ -119,7 +342,13 @@ export async function continueScreening(): Promise<void> {
   starting = true;
   try {
     const data = useWorkspaceStore.getState();
-    if (data.run.status !== "paused_match" && data.run.status !== "paused_user") return;
+    if (
+      data.run.status !== "paused_match" &&
+      data.run.status !== "paused_user" &&
+      data.run.status !== "paused_blocked"
+    ) {
+      return;
+    }
     if (data.run.configSignature && data.run.configSignature !== runSignature(data)) {
       setRunError("The screening configuration changed. Start a new run to use it.");
       return;
@@ -150,6 +379,7 @@ export async function continueScreening(): Promise<void> {
       status: "running",
       error: undefined,
       note: undefined,
+      interruption: undefined,
       runnerTabId: tabId,
     });
     await runLoop(apiKey, tabId);
@@ -197,6 +427,236 @@ export async function retryCurrentPage(): Promise<void> {
   } finally {
     starting = false;
   }
+}
+
+/**
+ * Visit and evaluate one URL again, independently of the current queue.
+ * The pre-screen result is preserved; only the page result changes.
+ */
+export async function retryPageVisit(rowIndex: number): Promise<void> {
+  if (activeController || starting) return;
+  starting = true;
+  try {
+    const data = useWorkspaceStore.getState();
+    if (data.run.status === "running") {
+      setRetryError("Pause the current run before retrying an individual row.");
+      return;
+    }
+    if (data.prefilter.status === "running") {
+      setRetryError("Wait for pre-screening to finish before retrying an individual row.");
+      return;
+    }
+    if (!data.dataset || data.urlColumnIndex === null) {
+      setRetryError("Add a dataset and choose the URL column first.");
+      return;
+    }
+    if (rowIndex < 0 || rowIndex >= data.dataset.rows.length) {
+      setRetryError("That row does not exist.");
+      return;
+    }
+
+    const url = rowUrl(data, rowIndex);
+    if (!parseHttpUrl(url)) {
+      setRetryError("This row does not contain a valid http(s) URL.");
+      return;
+    }
+
+    let apiKey: string;
+    try {
+      apiKey = (await getApiKey()) ?? "";
+    } catch (error) {
+      setRetryError(error instanceof Error ? error.message : "Could not unlock the API key.");
+      return;
+    }
+    if (!apiKey) {
+      setRetryError("Add your TypeSafe API key in Settings.");
+      return;
+    }
+
+    const issues = [
+      ...dataIssues(data),
+      ...targetIssues(data),
+      ...checkIssues(data),
+      ...logicIssues(data),
+      ...settingsIssues(data),
+    ];
+    if (issues.length > 0) {
+      setRetryError(issues.join("\n"));
+      return;
+    }
+
+    const tabId = await ensureRunnerTab(data.run.runnerTabId);
+    const controller = new AbortController();
+    activeController = controller;
+    activeIntent = null;
+
+    const settings: Settings = { ...data.settings };
+    const targets = data.targets.map((target) => ({ ...target }));
+    const checks = data.checks.map((check) => ({ ...check }));
+    const contexts = data.contexts.map((entry) => ({ ...entry }));
+    const pageExpressions = data.pageExpressions.map((expression) => ({ ...expression }));
+    const expressionPrograms = compileLogicExpressions(
+      pageExpressions,
+      checks.map((check) => check.ref),
+    );
+    const client = new JevClient({
+      apiKey,
+      baseUrl: settings.baseUrl,
+      model: settings.model,
+    });
+    const usage: UsageTotals = { input: 0, output: 0 };
+    const startedAt = Date.now();
+    const store = useWorkspaceStore.getState();
+
+    store.updateRun({
+      retryingRow: rowIndex,
+      retryError: undefined,
+      runnerTabId: tabId,
+    });
+    store.updatePageRow(rowIndex, (page) => ({
+      ...page,
+      status: "visiting",
+      startedAt,
+      finishedAt: undefined,
+      visitedUrl: url,
+      pageTitle: undefined,
+      checks: {},
+      extractions: {},
+      previews: undefined,
+      error: undefined,
+      note: undefined,
+    }));
+    logActivity({
+      level: "info",
+      kind: "visit",
+      message: `Retrying row ${rowIndex + 1}: ${url}`,
+    });
+
+    try {
+      const outcome = await visitAndEvaluatePage({
+        client,
+        tabId,
+        url,
+        targets,
+        checks,
+        contexts,
+        settings,
+        pageExpressions,
+        expressionPrograms,
+        startedAt,
+        signal: controller.signal,
+        usage,
+        onPrepared: (prepared) => {
+          store.updatePageRow(rowIndex, (page) => ({
+            ...page,
+            visitedUrl: prepared.url,
+            pageTitle: prepared.title,
+          }));
+        },
+      });
+
+      if (outcome.kind === "blocked") {
+        store.updatePageRow(rowIndex, (page) => ({
+          ...page,
+          status: "blocked",
+          note: "Resolve the site interruption, then retry this row.",
+          finishedAt: Date.now(),
+        }));
+        setRetryError(outcome.interruption.message);
+        logActivity({
+          level: "warning",
+          kind: "retry",
+          message: `Retry of row ${rowIndex + 1} was interrupted: ${outcome.interruption.message}`,
+          detail: outcome.interruption.detail,
+        });
+        await activateTab(tabId);
+        return;
+      }
+
+      store.setPageRow(rowIndex, outcome.page);
+      if (outcome.page.status === "matched" || outcome.page.status === "skipped") {
+        await cachePageOutcome(
+          outcome.prepared.url,
+          outcome.page.status,
+          outcome.prepared.title,
+        );
+      }
+      logActivity({
+        level: outcome.passed ? "success" : "info",
+        kind: "retry",
+        message: `Retried row ${rowIndex + 1}: ${outcome.passed ? "matched" : outcome.page.status}.`,
+        detail: summarizeChecks(checks, outcome.checkResults, pageExpressions, outcome.evaluations),
+      });
+
+      const current = useWorkspaceStore.getState();
+      if (current.run.status === "paused_match" && current.run.lastMatchRow === rowIndex) {
+        current.updateRun({
+          status: "paused_user",
+          lastMatchRow: undefined,
+          note: "The matched page was re-evaluated. Continue when you are ready.",
+        });
+      } else if (current.run.status === "paused_error" && current.run.currentRow === rowIndex) {
+        current.updateRun({
+          status: "paused_user",
+          error: undefined,
+          note: "The page was retried. Continue when you are ready.",
+        });
+      } else if (current.run.status === "paused_blocked" && current.run.currentRow === rowIndex) {
+        current.updateRun({
+          status: "paused_user",
+          interruption: undefined,
+          note: "The page was retried. Continue when you are ready.",
+        });
+      }
+    } catch (error) {
+      if (controller.signal.aborted) {
+        store.updatePageRow(rowIndex, (page) => ({
+          ...page,
+          status: "error",
+          error: "The retry was stopped.",
+          finishedAt: Date.now(),
+        }));
+        setRetryError("The retry was stopped.");
+        return;
+      }
+      const message =
+        error instanceof Error ? error.message : "The page could not be retried.";
+      store.updatePageRow(rowIndex, (page) => ({
+        ...page,
+        status: "error",
+        error: message,
+        finishedAt: Date.now(),
+      }));
+      setRetryError(message);
+      logActivity({
+        level: "error",
+        kind: "retry",
+        message: `Retry of row ${rowIndex + 1} failed.`,
+        detail: message,
+      });
+    } finally {
+      if (activeController === controller) activeController = null;
+      activeIntent = null;
+      store.updateRun({ retryingRow: undefined });
+      logUsage(usage);
+    }
+  } catch (error) {
+    setRetryError(
+      error instanceof Error ? error.message : "The page could not be retried.",
+    );
+  } finally {
+    starting = false;
+  }
+}
+
+function setRetryError(message: string): void {
+  useWorkspaceStore.getState().updateRun({ retryError: message });
+  logActivity({
+    level: "error",
+    kind: "retry",
+    message: "Could not retry the page.",
+    detail: message,
+  });
 }
 
 export function pauseScreening(): void {
@@ -281,6 +741,110 @@ export async function skipPageManually(
   }
 }
 
+/**
+ * Mark a listing as an error and remove cached outcomes that could make the
+ * incorrect result come back. The extracted text is kept for debugging.
+ */
+export async function markPageAsError(
+  rowIndex: number,
+  message = "Marked as an error during review.",
+): Promise<void> {
+  if (activeController) return;
+  const state = useWorkspaceStore.getState();
+  const page = state.rows[rowIndex]?.page;
+  if (!page) return;
+
+  const host = page.visitedUrl
+    ? (() => {
+        const parsed = parseHttpUrl(page.visitedUrl);
+        return parsed ? new URL(parsed.href).hostname : null;
+      })()
+    : null;
+  if (host) {
+    for (const [key, extraction] of Object.entries(page.extractions)) {
+      if (key === "page" || !extraction.fingerprint) continue;
+      const target = state.targets.find((candidate) => candidate.id === key);
+      if (!target) continue;
+      try {
+        await deleteCachedSelector(
+          host,
+          extraction.fingerprint,
+          targetCacheKey(target),
+        );
+      } catch (error) {
+        logActivity({
+          level: "warning",
+          kind: "selector-cache",
+          message: `Could not remove the cached selection for “${target.name}”.`,
+          detail: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }
+
+  if (page.visitedUrl) {
+    const rowLink = rowUrl(state, rowIndex);
+    for (const url of new Set([rowLink, page.visitedUrl].filter(Boolean))) {
+      try {
+        await deleteCachedLink(url);
+      } catch (error) {
+        logActivity({
+          level: "warning",
+          kind: "link-cache",
+          message: "Could not remove the cached link outcome for this listing.",
+          detail: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }
+
+  state.updatePageRow(rowIndex, (current) => ({
+    ...current,
+    status: "error",
+    error: message,
+    checks: {},
+    rules: undefined,
+    cached: false,
+    manualSkip: undefined,
+    note: [
+      current.note,
+      "Marked as an error during review. Cached selector and link outcome were removed.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+    finishedAt: Date.now(),
+  }));
+  state.setCachedLink(rowIndex, undefined);
+
+  const current = useWorkspaceStore.getState();
+  if (current.run.status === "paused_match" && current.run.lastMatchRow === rowIndex) {
+    current.updateRun({
+      status: "paused_user",
+      lastMatchRow: undefined,
+      note: "The matched listing was marked as an error.",
+    });
+  } else if (current.run.status === "paused_blocked" && current.run.currentRow === rowIndex) {
+    current.updateRun({
+      status: "paused_user",
+      interruption: undefined,
+      note: "The blocked listing was marked as an error.",
+    });
+  } else if (current.run.status === "paused_error" && current.run.currentRow === rowIndex) {
+    current.updateRun({
+      status: "paused_user",
+      error: undefined,
+      note: "The failed listing was marked as an error.",
+    });
+  }
+
+  logActivity({
+    level: "warning",
+    kind: "page",
+    message: `Marked row ${rowIndex + 1} as an error.`,
+    detail: page.pageTitle || page.visitedUrl || message,
+  });
+}
+
 async function runLoop(apiKey: string, tabId: number): Promise<void> {
   const controller = new AbortController();
   activeController = controller;
@@ -307,11 +871,12 @@ async function runLoop(apiKey: string, tabId: number): Promise<void> {
 
   const targets = snapshot.targets.map((target) => ({ ...target }));
   const checks = snapshot.checks.map((check) => ({ ...check }));
+  const contexts = snapshot.contexts.map((entry) => ({ ...entry }));
   const settings: Settings = { ...snapshot.settings };
-  const pageRule = { ...snapshot.pageRule };
+  const pageExpressions = snapshot.pageExpressions.map((expression) => ({ ...expression }));
   const reuseCachedLinks = snapshot.reuseCachedLinks;
-  const ruleProgram = compileLogic(
-    pageRule.expression,
+  const expressionPrograms = compileLogicExpressions(
+    pageExpressions,
     checks.map((check) => check.ref),
   );
   const rows = dataset.rows;
@@ -400,127 +965,81 @@ async function runLoop(apiKey: string, tabId: number): Promise<void> {
       });
 
       try {
-        await navigateAndWait(tabId, url, controller.signal);
-        await sleep(settings.settleMs, controller.signal);
-        const prepared = await preparePageInTab(tabId, controller.signal);
-        store.updatePageRow(rowIndex, (page) => ({
-          ...page,
-          visitedUrl: prepared.url,
-          pageTitle: prepared.title,
-        }));
-        if (prepared.url !== url && !prepared.url.startsWith(url)) {
-          logActivity({
-            level: "info",
-            kind: "visit",
-            message: `The page redirected to ${prepared.url}`,
-          });
-        }
-
-        const extraction = await extractPageContent({
+        const outcome = await visitAndEvaluatePage({
           client,
           tabId,
-          prepared,
+          url,
           targets,
           checks,
+          contexts,
           settings,
+          pageExpressions,
+          expressionPrograms,
+          startedAt,
           signal: controller.signal,
           usage,
+          onPrepared: (prepared) => {
+            store.updatePageRow(rowIndex, (page) => ({
+              ...page,
+              visitedUrl: prepared.url,
+              pageTitle: prepared.title,
+            }));
+            if (prepared.url !== url && !prepared.url.startsWith(url)) {
+              logActivity({
+                level: "info",
+                kind: "visit",
+                message: `The page redirected to ${prepared.url}`,
+              });
+            }
+          },
         });
 
-        if (!Object.values(extraction.texts).some((text) => text.trim().length > 0)) {
-          throw new Error("No visible text was found for this page's targets.");
+        if (outcome.kind === "blocked") {
+          store.updatePageRow(rowIndex, (page) => ({
+            ...page,
+            status: "blocked",
+            note: outcome.interruption.message,
+          }));
+          store.updateRun({
+            status: "paused_blocked",
+            index,
+            currentRow: rowIndex,
+            interruption: outcome.interruption,
+            note: outcome.interruption.message,
+          });
+          logActivity({
+            level: "warning",
+            kind: "visit",
+            message: `Paused row ${rowIndex + 1}: ${outcome.interruption.message}`,
+            detail: outcome.interruption.detail,
+          });
+          logUsage(usage);
+          await activateTab(tabId);
+          return;
         }
 
-        const checkResults = await runPageChecks({
-          client,
-          prepared,
-          checks,
-          targets,
-          texts: extraction.texts,
-          settings,
-          signal: controller.signal,
-          usage,
-        });
+        const { prepared, page, passed, checkResults, evaluations, failureText } = outcome;
+        store.setPageRow(rowIndex, page);
+        index += 1;
+        pagesVisited += 1;
+        store.updateRun({ index });
 
-        const finishedAt = Date.now();
-        const previews = buildPreviews(extraction.texts);
-        const extractionNote = [
-          extraction.pageExtraction?.truncated
-            ? "The full page text was truncated before checks."
-            : "",
-          Object.values(extraction.extractions).some((item) => item.truncated)
-            ? "At least one extracted target was truncated."
-            : "",
-        ]
-          .filter(Boolean)
-          .join(" ");
-        const pageBase: PageResult = {
-          status: "skipped",
-          visitedUrl: prepared.url,
-          pageTitle: prepared.title,
-          checks: checkResults,
-          extractions: extraction.extractions,
-          previews,
-          startedAt,
-          finishedAt,
-        };
-
-        const checkError = checks.find((check) => checkResults[check.id]?.outcome === "error");
-        if (checkError) {
-          const message = checkResults[checkError.id]?.error ?? "A page check could not run.";
-          store.setPageRow(rowIndex, {
-            ...pageBase,
-            status: "error",
-            error: message,
-            note: extractionNote || undefined,
-          });
-          index += 1;
-          pagesVisited += 1;
-          store.updateRun({ index });
+        if (page.status === "error") {
           logActivity({
             level: "warning",
             kind: "page",
-            message: `Skipped ${prepared.title || prepared.url}: ${message}`,
+            message: `Skipped ${prepared.title || prepared.url}: ${page.error ?? "A page check could not run."}`,
           });
           continue;
         }
 
-        const refValues = checks.map((check) => {
-          const result = checkResults[check.id];
-          const enabled = check.thresholdsEnabled !== false;
-          return {
-            ref: check.ref,
-            score: result?.probability ?? 0,
-            passed: enabled && result ? passesScreen(result.outcome, settings.onUncertain) : false,
-            enabled,
-          };
-        });
-        const pageEvaluation = evaluateCompiledLogic(
-          ruleProgram,
-          refValues,
-          pageRule.scoreThreshold,
-        );
-        const checksPassed = enabledChecksPassed(refValues);
-        const pagePassed = checksPassed && pageEvaluation.passed;
-        const passNote = pageRule.expression.trim()
-          ? `All enabled page checks passed; pass rule returned ${formatLogicValue(pageEvaluation)}.`
-          : "All enabled page checks passed.";
-
-        if (pagePassed) {
-          store.setPageRow(rowIndex, {
-            ...pageBase,
-            rule: pageEvaluation,
-            status: "matched",
-            note: [extractionNote, passNote].filter(Boolean).join(" "),
-          });
+        if (passed) {
           await cachePageOutcome(prepared.url, "matched", prepared.title);
-          index += 1;
-          pagesVisited += 1;
           logActivity({
             level: "success",
             kind: "match",
             message: `Match on row ${rowIndex + 1}: ${prepared.title || prepared.url}`,
-            detail: summarizeChecks(checks, checkResults, pageEvaluation, pageRule.scoreThreshold),
+            detail: summarizeChecks(checks, checkResults, pageExpressions, evaluations),
           });
 
           if (settings.pauseOnMatch) {
@@ -558,38 +1077,12 @@ async function runLoop(apiKey: string, tabId: number): Promise<void> {
           continue;
         }
 
-        const failing = checks
-          .filter((check) => {
-            if (check.thresholdsEnabled === false) return false;
-            const result = checkResults[check.id];
-            return !result || !passesScreen(result.outcome, settings.onUncertain);
-          })
-          .map((check) => check.label);
-        const failureParts: string[] = [];
-        if (failing.length) failureParts.push(`Failed: ${failing.join(", ")}.`);
-        if (pageRule.expression.trim() && !pageEvaluation.passed) {
-          failureParts.push(
-            pageEvaluation.kind === "score"
-              ? `Pass rule score ${formatLogicValue(pageEvaluation)} did not reach ${pageEvaluation.threshold}.`
-              : "The pass rule returned false.",
-          );
-        }
-        const failureText = failureParts.join(" ");
-        store.setPageRow(rowIndex, {
-          ...pageBase,
-          rule: pageEvaluation,
-          status: "skipped",
-          note: [extractionNote, failureText].filter(Boolean).join(" "),
-        });
         await cachePageOutcome(prepared.url, "skipped", prepared.title);
-        index += 1;
-        pagesVisited += 1;
-        store.updateRun({ index });
         logActivity({
           level: "info",
           kind: "skip",
-          message: `Skipped row ${rowIndex + 1}: ${failing.join(", ") || "the pass rule did not pass"}.`,
-          detail: summarizeChecks(checks, checkResults, pageEvaluation, pageRule.scoreThreshold),
+          message: `Skipped row ${rowIndex + 1}: ${failureText || "an expression did not pass"}.`,
+          detail: summarizeChecks(checks, checkResults, pageExpressions, evaluations),
         });
         if (index >= queue.length) {
           store.updateRun({
@@ -690,14 +1183,22 @@ async function extractPageContent(input: {
     return { texts, extractions, pageExtraction: full };
   }
 
-  const cachedTargets: Array<{ target: TargetSpec; selector: string }> = [];
+  const cachedTargets: Array<{ target: TargetSpec; selectors: string[] }> = [];
   for (const target of targets) {
-    const cached = await getCachedSelector(prepared.host, prepared.fingerprint, target.description);
-    if (cached) cachedTargets.push({ target, selector: cached.selector });
+    const cached = await getCachedSelector(
+      prepared.host,
+      prepared.fingerprint,
+      targetCacheKey(target),
+    );
+    if (!cached) continue;
+    const selectors = (cached.selectors?.length ? cached.selectors : [cached.selector]).filter(
+      Boolean,
+    );
+    if (selectors.length > 0) cachedTargets.push({ target, selectors });
   }
 
   if (cachedTargets.length > 0) {
-    const selectors = [...new Set(cachedTargets.map((item) => item.selector))];
+    const selectors = [...new Set(cachedTargets.flatMap((item) => item.selectors))];
     const { extractions: results } = await extractSelectorsInTab(
       tabId,
       selectors,
@@ -706,31 +1207,151 @@ async function extractPageContent(input: {
     );
     const bySelector = new Map(results.map((result) => [result.selector, result]));
     for (const item of cachedTargets) {
-      const result = bySelector.get(item.selector);
-      if (result && result.text.trim().length > 0 && !result.error) {
-        texts[item.target.id] = result.text;
-        extractions[item.target.id] = {
-          source: "cache",
-          selector: item.selector,
-          chars: result.chars,
-          truncated: result.truncated,
-          fingerprint: prepared.fingerprint,
-          selectorMatches: result.matches,
-        };
-      } else {
-        await deleteCachedSelector(prepared.host, prepared.fingerprint, item.target.description);
+      const matchedResults = item.selectors.flatMap((selector) => {
+        const result = bySelector.get(selector);
+        return result && !result.error && result.text.trim().length > 0 ? [result] : [];
+      });
+      if (matchedResults.length === 0) {
+        await deleteCachedSelector(
+          prepared.host,
+          prepared.fingerprint,
+          targetCacheKey(item.target),
+        );
         logActivity({
           level: "warning",
           kind: "selector-cache",
-          message: `Cached selector for “${item.target.name}” did not yield text; resolving again.`,
-          detail: result?.error,
+          message: `Cached selection for “${item.target.name}” did not yield text; asking again.`,
         });
+        continue;
       }
+
+      const combined = matchedResults.map((result) => result.text.trim()).join("\n\n");
+      texts[item.target.id] = combined.slice(0, settings.maxTextChars);
+      extractions[item.target.id] = {
+        source: "cache",
+        selector: item.selectors.join("\n"),
+        selectors: item.selectors,
+        chars: combined.length,
+        truncated:
+          combined.length > settings.maxTextChars ||
+          matchedResults.some((result) => result.truncated),
+        fingerprint: prepared.fingerprint,
+        selectorMatches: matchedResults.reduce(
+          (total, result) => total + result.matches,
+          0,
+        ),
+      };
     }
   }
 
-  const unresolved = targets.filter((target) => !texts[target.id]);
-  if (unresolved.length > 0 && prepared.candidates.length > 0) {
+  const unresolvedTargets = () => targets.filter((target) => !texts[target.id]);
+
+  const selectManually = async (target: TargetSpec): Promise<boolean> => {
+    if (signal.aborted) throw new JevError("aborted", "The run was paused.");
+    useWorkspaceStore.getState().updateRun({
+      note: `Waiting for manual selection: ${target.name}.`,
+    });
+    await activateTab(tabId);
+    const selection = await pickTargetInTab(
+      tabId,
+      target.name,
+      target.description,
+      signal,
+    );
+    if (selection.status === "error") {
+      logActivity({
+        level: "warning",
+        kind: "selector-manual",
+        message: `Marked “${target.name}” as an error during manual selection.`,
+        detail: selection.message,
+      });
+      throw new ManualSelectionError(target.name, selection.message);
+    }
+    const picked = selection.selectors;
+    if (selection.status === "skipped" || picked.length === 0) {
+      logActivity({
+        level: "warning",
+        kind: "selector-manual",
+        message: `No manual selection was made for “${target.name}”.`,
+      });
+      return false;
+    }
+
+    const { extractions: results } = await extractSelectorsInTab(
+      tabId,
+      picked,
+      settings.maxTextChars,
+      signal,
+    );
+    const matchedResults = picked.flatMap((selector) => {
+      const result = results.find((item) => item.selector === selector);
+      return result && !result.error && result.text.trim().length > 0 ? [result] : [];
+    });
+    const combined = matchedResults.map((result) => result.text.trim()).join("\n\n");
+    if (!combined) {
+      logActivity({
+        level: "warning",
+        kind: "selector-manual",
+        message: `The manual selection for “${target.name}” produced no text.`,
+      });
+      return false;
+    }
+
+    texts[target.id] = combined.slice(0, settings.maxTextChars);
+    extractions[target.id] = {
+      source: "manual",
+      selector: picked.join("\n"),
+      selectors: picked,
+      chars: combined.length,
+      truncated:
+        combined.length > settings.maxTextChars ||
+        matchedResults.some((result) => result.truncated),
+      fingerprint: prepared.fingerprint,
+      selectorMatches: matchedResults.reduce(
+        (total, result) => total + result.matches,
+        0,
+      ),
+      note:
+        matchedResults.length < picked.length
+          ? `${matchedResults.length} of ${picked.length} selected boxes matched.`
+          : undefined,
+    };
+    await putCachedSelector({
+      host: prepared.host,
+      fingerprint: prepared.fingerprint,
+      targetDescription: targetCacheKey(target),
+      selectors: picked,
+    });
+    logActivity({
+      level: "info",
+      kind: "selector-manual",
+      message: `Saved manual selection for “${target.name}” on this page layout.`,
+      detail: picked.join("\n"),
+    });
+    return true;
+  };
+
+  const promptManually = async (list: TargetSpec[]): Promise<void> => {
+    for (const target of list) {
+      await selectManually(target);
+    }
+    useWorkspaceStore.getState().updateRun({ note: undefined });
+  };
+
+  type JevOutcome = {
+    selector: string;
+    result: SelectorExtraction;
+    resolution: SelectorResolution;
+    confident: boolean;
+  };
+  const jevOutcomes = new Map<string, JevOutcome>();
+
+  const resolveAutomatically = async (): Promise<void> => {
+    const unresolved = unresolvedTargets().filter(
+      (target) => target.description.trim().length > 0,
+    );
+    if (unresolved.length === 0 || prepared.candidates.length === 0) return;
+
     const resolution = await resolveSelectorsWithJev({
       client,
       targets: unresolved,
@@ -742,11 +1363,11 @@ async function extractPageContent(input: {
     logActivity({
       level: "info",
       kind: "selector-ai",
-      message: `Jev resolved ${unresolved.length} page target${unresolved.length === 1 ? "" : "s"} on a new page structure.`,
+      message: `Jev checked ${unresolved.length} page target${unresolved.length === 1 ? "" : "s"} on a new page structure.`,
       detail: Object.entries(resolution.resolutions)
         .map(
           ([, item]) =>
-            `${item.targetId}: ${item.status} (exists ${formatPercent(item.existsProbability)}, choice ${formatPercent(item.choiceProbability)})`,
+            `${item.targetId}: ${item.status} (exists ${formatProbability(item.existsProbability)}, choice ${formatProbability(item.choiceProbability)})`,
         )
         .join("\n"),
       request: resolution.request,
@@ -755,48 +1376,91 @@ async function extractPageContent(input: {
 
     const selectorList = [
       ...new Set(
-        Object.values(resolution.resolutions).flatMap((item) => item.selectorCandidates),
+        Object.values(resolution.resolutions).flatMap(
+          (item) => item.selectorCandidates,
+        ),
       ),
     ].slice(0, 20);
+    if (selectorList.length === 0) return;
 
-    if (selectorList.length > 0) {
-      const { extractions: results } = await extractSelectorsInTab(
-        tabId,
-        selectorList,
-        settings.maxTextChars,
-        signal,
-      );
-      const bySelector = new Map(results.map((result) => [result.selector, result]));
+    const { extractions: results } = await extractSelectorsInTab(
+      tabId,
+      selectorList,
+      settings.maxTextChars,
+      signal,
+    );
+    const bySelector = new Map(results.map((result) => [result.selector, result]));
 
-      for (const target of unresolved) {
-        const resolved = resolution.resolutions[target.id];
-        if (!resolved) continue;
-        for (const selector of resolved.selectorCandidates) {
-          const result = bySelector.get(selector);
-          if (!result || result.error || result.text.trim().length === 0) continue;
-          texts[target.id] = result.text;
-          extractions[target.id] = {
-            source: "ai",
-            selector,
-            chars: result.chars,
-            truncated: result.truncated,
-            fingerprint: prepared.fingerprint,
-            selectorMatches: result.matches,
-            existsProbability: resolved.existsProbability,
-            choiceProbability: resolved.choiceProbability,
-            note: resolved.note,
-          };
-          await putCachedSelector({
-            host: prepared.host,
-            fingerprint: prepared.fingerprint,
-            targetDescription: target.description,
-            selector,
-          });
-          break;
-        }
+    for (const target of unresolved) {
+      const resolved = resolution.resolutions[target.id];
+      if (!resolved) continue;
+      for (const selector of resolved.selectorCandidates) {
+        const result = bySelector.get(selector);
+        if (!result || result.error || result.text.trim().length === 0) continue;
+        jevOutcomes.set(target.id, {
+          selector,
+          result,
+          resolution: resolved,
+          confident:
+            resolved.status === "resolved" &&
+            (resolved.existsProbability ?? 0) >= EXISTS_YES_THRESHOLD,
+        });
+        break;
       }
     }
+  };
+
+  const commitAutomatic = async (onlyConfident: boolean): Promise<void> => {
+    for (const target of unresolvedTargets()) {
+      const outcome = jevOutcomes.get(target.id);
+      if (!outcome || (onlyConfident && !outcome.confident)) continue;
+      const { selector, result, resolution } = outcome;
+      texts[target.id] = result.text;
+      extractions[target.id] = {
+        source: "ai",
+        selector,
+        selectors: [selector],
+        chars: result.chars,
+        truncated: result.truncated,
+        fingerprint: prepared.fingerprint,
+        selectorMatches: result.matches,
+        existsProbability: resolution.existsProbability,
+        choiceProbability: resolution.choiceProbability,
+        note: resolution.note,
+      };
+      await putCachedSelector({
+        host: prepared.host,
+        fingerprint: prepared.fingerprint,
+        targetDescription: targetCacheKey(target),
+        selectors: [selector],
+      });
+      jevOutcomes.delete(target.id);
+    }
+  };
+
+  const selectorMode = settings.selectorMode;
+  const selectorPlan = selectorModePlan(selectorMode);
+  if (selectorPlan.manualFirst) {
+    await promptManually(unresolvedTargets());
   }
+  if (selectorPlan.automatic) {
+    await resolveAutomatically();
+    await commitAutomatic(selectorPlan.manualFallback);
+  }
+  if (selectorPlan.manualFallback) {
+    const remaining = unresolvedTargets();
+    if (remaining.length > 0) await promptManually(remaining);
+  }
+  useWorkspaceStore.getState().updateRun({ note: undefined });
+
+  const fallbackNote =
+    selectorMode === "manual"
+      ? "No manual selection was made, so the full page text was used for this target."
+      : selectorMode === "manual-first"
+        ? "Neither manual selection nor Jev found a usable region, so the full page text was used for this target."
+        : selectorMode === "automatic-first"
+          ? "Jev was unsure and no manual selection was made, so the full page text was used for this target."
+          : "Jev could not resolve a reliable selector, so the full page text was used for this target.";
 
   const stillMissing = targets.filter((target) => !texts[target.id]);
   if (stillMissing.length > 0) {
@@ -808,7 +1472,7 @@ async function extractPageContent(input: {
         chars: full.chars,
         truncated: full.truncated,
         fingerprint: prepared.fingerprint,
-        note: "Jev could not resolve a reliable selector, so the full page text was used for this target.",
+        note: fallbackNote,
       };
       logActivity({
         level: "warning",
@@ -837,23 +1501,18 @@ async function runPageChecks(input: {
   prepared: PreparedPage;
   checks: Check[];
   targets: TargetSpec[];
+  contexts: ContextEntry[];
   texts: Record<string, string>;
   settings: Settings;
   signal: AbortSignal;
   usage: UsageTotals;
 }): Promise<Record<string, CheckResult>> {
-  const { client, prepared, checks, targets, texts, signal, usage } = input;
+  const { client, prepared, checks, targets, contexts, texts, signal, usage } = input;
   const results: Record<string, CheckResult> = {};
-  const groups = new Map<string, Check[]>();
+  const groups = groupChecksByPageContext(checks, texts, contexts);
 
-  for (const check of checks) {
-    const key = texts[check.targetId] !== undefined ? check.targetId : "page";
-    const group = groups.get(key) ?? [];
-    group.push(check);
-    groups.set(key, group);
-  }
-
-  const groupTasks = [...groups.entries()].map(async ([targetKey, groupChecks]) => {
+  const groupTasks = groups.map(async (group) => {
+    const { targetKey, context, checks: groupChecks } = group;
     const text = texts[targetKey];
     if (text === undefined) {
       for (const check of groupChecks) {
@@ -884,7 +1543,9 @@ async function runPageChecks(input: {
       level: "info",
       kind: "page-checks",
       message: `Ran ${groupChecks.length} check${groupChecks.length === 1 ? "" : "s"} against ${target.name}.`,
-      detail: "Checks for different target contexts run in parallel.",
+      detail: context
+        ? "Checks sharing the same page text and context are bundled; different contexts run in parallel."
+        : "Checks sharing the same page text are bundled; different targets or contexts run in parallel.",
       request: answerResult.request,
       response: answerResult.response,
     });
@@ -903,13 +1564,13 @@ async function runPageChecks(input: {
   });
 
   const settled = await Promise.allSettled(groupTasks);
-  const groupsList = [...groups.values()];
+  const groupsList = groups;
   settled.forEach((outcome, groupIndex) => {
     if (outcome.status === "fulfilled") return;
     if (isJevError(outcome.reason)) throw outcome.reason;
     const message =
       outcome.reason instanceof Error ? outcome.reason.message : "A page check request failed.";
-    for (const check of groupsList[groupIndex] ?? []) {
+    for (const check of groupsList[groupIndex]?.checks ?? []) {
       results[check.id] = { outcome: "error", error: message };
     }
   });
@@ -1010,9 +1671,13 @@ function buildPreviews(texts: Record<string, string>): Record<string, string> {
   const previews: Record<string, string> = {};
   for (const [key, text] of Object.entries(texts)) {
     if (!text) continue;
-    previews[key] = text.slice(0, MAX_PREVIEW_CHARS);
+    previews[key] = text;
   }
   return previews;
+}
+
+function targetCacheKey(target: TargetSpec): string {
+  return target.description.trim() || target.name.trim() || target.id;
 }
 
 async function cachePageOutcome(url: string, status: "matched" | "skipped", title?: string): Promise<void> {
@@ -1031,8 +1696,8 @@ async function cachePageOutcome(url: string, status: "matched" | "skipped", titl
 function summarizeChecks(
   checks: Check[],
   results: Record<string, CheckResult>,
-  evaluation?: LogicEvaluation,
-  threshold?: number,
+  expressions: LogicExpression[],
+  evaluations: Record<string, LogicEvaluation>,
 ): string {
   const lines = checks.map((check) => {
     const result = results[check.id];
@@ -1041,9 +1706,11 @@ function summarizeChecks(
       result.probability === undefined ? "—" : `${(result.probability * 100).toFixed(1)}%`;
     return `${check.label}: ${result.outcome} (${probability})${result.error ? ` — ${result.error}` : ""}`;
   });
-  if (evaluation) {
+  for (const expression of expressions) {
+    const evaluation = evaluations[expression.id];
+    if (!evaluation) continue;
     lines.push(
-      `Pass rule: ${formatLogicValue(evaluation)}${threshold !== undefined && evaluation.kind === "score" ? ` (threshold ${threshold})` : ""} — ${evaluation.passed ? "pass" : "fail"}`,
+      `Expression “${expression.name}”: ${formatLogicValue(evaluation)}${evaluation.kind === "score" ? ` (threshold ${evaluation.threshold})` : ""} — ${evaluation.passed ? "pass" : "fail"}`,
     );
   }
   return lines.join("\n");
@@ -1061,8 +1728,4 @@ function logUsage(usage: UsageTotals): void {
     kind: "usage",
     message: `Jev usage for the run: ${usage.input.toLocaleString()} input tokens, ${usage.output.toLocaleString()} output tokens.`,
   });
-}
-
-function formatPercent(value: number | undefined): string {
-  return value === undefined ? "—" : `${(value * 100).toFixed(0)}%`;
 }
