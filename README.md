@@ -58,18 +58,19 @@ Use `npm run build:chrome` or `npm run build:firefox` to build one target. The t
 
 1. Navigate to the URL in a dedicated tab, wait for load, and wait for the configured settle time.
 2. Check the page for common robot, captcha, rate-limit, and access-block signals. If one is found, pause the run, bring the runner tab forward, and retry navigation plus extraction after you resolve it.
-3. Build a bounded list of visible text regions with headings, snippets, character counts, paragraph counts, and generated CSS selectors. A structural fingerprint identifies the page template.
-4. Check the selector cache by host, page-structure fingerprint, and target description. Cache hits reuse the saved selection and skip selector discovery.
-5. On a cache miss, resolve the selector according to the configured mode:
+3. Ask Jev whether the full page text claims there was an error. At 90% probability or higher, mark the row as an error and continue to the next queued URL without selector discovery or configured page checks. Lower or uncertain answers continue normally.
+4. Build a bounded list of visible text regions with headings, snippets, character counts, paragraph counts, and generated CSS selectors. A structural fingerprint identifies the page template.
+5. Check the selector cache by host, page-structure fingerprint, and target description. Cache hits reuse the saved selection and skip selector discovery.
+6. On a cache miss, resolve the selector according to the configured mode:
    - **Manual only**: open the manual picker.
    - **Manual first, then automatic**: open the manual picker, then ask Jev for targets you skipped.
    - **Automatic only**: ask Jev to choose among the code-generated candidate regions.
    - **Automatic first, then manual**: ask Jev first, commit a confident answer, and open the manual picker for targets Jev is unsure about.
 
    In the picker, hover highlights the deepest text box at the cursor. If boxes overlap or a larger box covers the target, Tab / Shift+Tab cycles through every box at that point. **Mark as error** closes the picker without caching a selector and records the page as an error.
-6. If no usable selection is made, fall back to full page text for that target. If no target is configured, extract all visible page text.
-7. Group checks by page text and effective context. Bundle checks with identical text and context into one Jev request, and send different groups in parallel.
-8. Require every page check with thresholds enabled to pass, then evaluate all page expressions. If every condition passes, mark the row `matched` and either pause or continue. Otherwise mark it `skipped` and continue after the delay.
+7. If no usable selection is made, fall back to full page text for that target. If no target is configured, extract all visible page text.
+8. Group checks by page text and effective context. Bundle checks with identical text and context into one Jev request, and send different groups in parallel.
+9. Require every page check with thresholds enabled to pass, then evaluate all page expressions. If every condition passes, mark the row `matched` and either pause or continue. Otherwise mark it `skipped` and continue after the delay.
 
 The extension never asks an LLM to invent a selector. Code generates candidate selectors; manual modes ask the user to choose boxes, and automatic modes only choose among regions that actually exist. Every mode caches the result per page structure.
 

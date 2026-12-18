@@ -1,4 +1,9 @@
+import { PAGE_ERROR_YES_THRESHOLD } from "./constants";
 import type { CheckOutcome, CheckResult, UncertainPolicy, Verdict } from "./types";
+
+export function pageErrorClaimConfirmed(probability: number): boolean {
+  return probability >= PAGE_ERROR_YES_THRESHOLD;
+}
 
 export function verdictFor(probability: number, yesThreshold: number, noThreshold: number): Verdict {
   if (probability >= yesThreshold) return "yes";

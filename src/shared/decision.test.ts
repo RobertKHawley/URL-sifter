@@ -3,6 +3,7 @@ import {
   evaluateProbability,
   formatProbability,
   outcomeFor,
+  pageErrorClaimConfirmed,
   outcomeLabel,
   passesScreen,
   resultVerdictLabel,
@@ -111,5 +112,12 @@ describe("decision helpers", () => {
   it("formats probabilities", () => {
     expect(formatProbability(0.8234)).toBe("82.3%");
     expect(formatProbability(undefined)).toBe("—");
+  });
+
+  it("only confirms a page error claim at the 90% threshold", () => {
+    expect(pageErrorClaimConfirmed(0.9)).toBe(true);
+    expect(pageErrorClaimConfirmed(0.95)).toBe(true);
+    expect(pageErrorClaimConfirmed(0.899)).toBe(false);
+    expect(pageErrorClaimConfirmed(0.5)).toBe(false);
   });
 });

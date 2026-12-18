@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildCheckQuestionPlan,
   buildFilterQuestionPlan,
+  buildPageErrorQuestionPlan,
   buildSelectorQuestionPlan,
   groupChecksByPageContext,
 } from "./questions";
@@ -167,6 +168,28 @@ describe("buildCheckQuestionPlan", () => {
       instructions: {
         question: "Does the page match the preferred tone?",
         context: "Prefer concise, factual language.",
+      },
+    });
+  });
+});
+
+describe("buildPageErrorQuestionPlan", () => {
+  it("asks whether the page claims an error using the page text", () => {
+    const plan = buildPageErrorQuestionPlan(
+      { title: "Something went wrong", url: "https://example.com/pages/1" },
+      "An error occurred while loading this page.",
+    );
+
+    expect(plan.state).toEqual({
+      page: { title: "Something went wrong", url: "https://example.com/pages/1" },
+      text: "An error occurred while loading this page.",
+    });
+    expect(plan.questions[plan.key]).toMatchObject({
+      type: "noul",
+      instructions: "Does the page claim there was an error?",
+      criteria: {
+        true: expect.stringContaining("error occurred"),
+        false: expect.stringContaining("ordinary content"),
       },
     });
   });

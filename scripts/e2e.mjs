@@ -606,6 +606,47 @@ try {
   await manualCacheSettings.getByText(/0 cached selections/).waitFor({ timeout: 10_000 });
   await manualCacheSettings.getByLabel("Close").click();
 
+  // A page that claims an error is marked as an error without selector discovery or checks.
+  const checkCallsBeforeErrorPage = mockRequests.filter((body) =>
+    Object.keys(body.questions ?? {}).some((key) => key.startsWith("check_")),
+  ).length;
+  await appPage.locator(".step-link").filter({ hasText: "Data" }).click();
+  acceptNextDialog(appPage);
+  await appPage.getByRole("button", { name: "Replace data" }).click();
+  await appPage
+    .locator(".textarea--data")
+    .fill(
+      "Name\tCategory\tURL\nBroken Listing\tAudio\thttp://localhost:8000/demo/site/error.html",
+    );
+  await appPage.getByRole("button", { name: "Parse data" }).click();
+  await appPage.getByText("Broken Listing").first().waitFor({ timeout: 10_000 });
+  await appPage
+    .locator('.field:has-text("URL column") select')
+    .selectOption({ label: "URL" });
+  await appPage.getByRole("button", { name: /Continue to pre-screen/ }).click();
+  await appPage.getByRole("button", { name: /Run pre-screen/ }).click();
+  await appPage.getByText("Pre-screen complete.").waitFor({ timeout: 30_000 });
+  await appPage.getByRole("button", { name: /Continue to page checks/ }).click();
+  await appPage.getByRole("button", { name: /^Start screening$/ }).click();
+  await appPage.getByText(/1 of 1 queued rows processed/).waitFor({ timeout: 60_000 });
+  const checkCallsAfterErrorPage = mockRequests.filter((body) =>
+    Object.keys(body.questions ?? {}).some((key) => key.startsWith("check_")),
+  ).length;
+  assert.equal(
+    checkCallsAfterErrorPage,
+    checkCallsBeforeErrorPage,
+    "an error page must be marked as an error without running configured page checks",
+  );
+  await appPage.locator(".step-link").filter({ hasText: "Results" }).click();
+  await appPage.getByRole("table").last().waitFor();
+  await appPage.locator(".results-table tbody tr.result-row").first().click();
+  await appPage
+    .getByText(/The page claims there was an error/)
+    .first()
+    .waitFor({ timeout: 10_000 });
+  const errorPageResults = await appPage.locator(".results-table").innerText();
+  assert.match(errorPageResults, /Error/);
+
   // Clearing the current state keeps the API connection but removes data and rules.
   acceptNextDialog(appPage);
   await appPage.getByRole("button", { name: "Clear state", exact: true }).click();
@@ -735,6 +776,18 @@ function buildMockAnswers(body) {
 
   for (const [key, question] of Object.entries(questions)) {
     const instruction = JSON.stringify(question.instructions ?? "").toLowerCase();
+    if (key === "page_error") {
+      const pageText = `${body.state?.page?.title ?? ""}\n${body.state?.text ?? ""}`.toLowerCase();
+      answers[key] = {
+        type: "noul",
+        noul: /something went wrong|an error occurred|internal server error|page not found|no longer available/.test(
+          pageText,
+        )
+          ? 0.97
+          : 0.02,
+      };
+      continue;
+    }
     if (key.startsWith("filter_")) {
       const category = String(body.state?.row?.Category ?? "");
       if (instruction.includes("audio product")) {

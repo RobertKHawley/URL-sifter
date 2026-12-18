@@ -3,6 +3,7 @@ import { isJevError, JevClient, JevError, sleep } from "../../api/jev";
 import {
   evaluateProbability,
   formatProbability,
+  pageErrorClaimConfirmed,
   passesScreen,
 } from "../../shared/decision";
 import type { NoulAnswer } from "../../shared/jev";
@@ -14,7 +15,11 @@ import {
   formatLogicValue,
 } from "../../shared/logic";
 import type { CompiledLogicExpression } from "../../shared/logic";
-import { buildCheckQuestionPlan, groupChecksByPageContext } from "../../shared/questions";
+import {
+  buildCheckQuestionPlan,
+  buildPageErrorQuestionPlan,
+  groupChecksByPageContext,
+} from "../../shared/questions";
 import type {
   Check,
   CheckResult,
@@ -150,6 +155,50 @@ async function visitAndEvaluatePage(input: {
     return { kind: "blocked", prepared, interruption: prepared.interruption };
   }
 
+  const fullPageText = await extractAllInTab(tabId, settings.maxTextChars, signal);
+  const lateInterruption = await checkInterruptionInTab(tabId, signal);
+  if (lateInterruption) {
+    return { kind: "blocked", prepared, interruption: lateInterruption };
+  }
+
+  const errorClaim = await checkPageErrorClaim({
+    client,
+    prepared,
+    text: fullPageText.text,
+    signal,
+    usage,
+  });
+  if (errorClaim.claimsError) {
+    const message = `The page claims there was an error (${formatProbability(errorClaim.probability)}).`;
+    return {
+      kind: "evaluated",
+      prepared,
+      page: {
+        status: "error",
+        visitedUrl: prepared.url,
+        pageTitle: prepared.title,
+        checks: {},
+        extractions: {
+          page: {
+            source: "page",
+            chars: fullPageText.chars,
+            truncated: fullPageText.truncated,
+            note: "Full page text was checked for an error claim before selector discovery and configured checks ran.",
+          },
+        },
+        previews: buildPreviews({ page: fullPageText.text }),
+        error: message,
+        note: "Jev judged that the page claims an error, so the page was marked as an error and skipped automatically.",
+        startedAt,
+        finishedAt: Date.now(),
+      },
+      passed: false,
+      checkResults: {},
+      evaluations: {},
+      failureText: message,
+    };
+  }
+
   const extraction = await extractPageContent({
     client,
     tabId,
@@ -159,14 +208,10 @@ async function visitAndEvaluatePage(input: {
     settings,
     signal,
     usage,
+    initialFullText: fullPageText,
   });
   if (!Object.values(extraction.texts).some((text) => text.trim().length > 0)) {
     throw new Error("No visible text was found for this page's targets.");
-  }
-
-  const lateInterruption = await checkInterruptionInTab(tabId, signal);
-  if (lateInterruption) {
-    return { kind: "blocked", prepared, interruption: lateInterruption };
   }
 
   const checkResults = await runPageChecks({
@@ -276,6 +321,41 @@ async function visitAndEvaluatePage(input: {
     checkResults,
     evaluations,
     failureText,
+  };
+}
+
+async function checkPageErrorClaim(input: {
+  client: JevClient;
+  prepared: PreparedPage;
+  text: string;
+  signal: AbortSignal;
+  usage: UsageTotals;
+}): Promise<{ claimsError: boolean; probability: number }> {
+  const { client, prepared, text, signal, usage } = input;
+  const plan = buildPageErrorQuestionPlan(
+    { title: prepared.title, url: prepared.url },
+    text,
+  );
+  const answerResult = await client.ask(plan.state, plan.questions, signal);
+  addUsage(usage, answerResult.response.usage);
+  const answer = answerResult.response.answers[plan.key] as NoulAnswer | undefined;
+  if (!answer || answer.type !== "noul") {
+    throw new JevError(
+      "invalid_response",
+      "TypeSafe did not return a probability for the page error question.",
+    );
+  }
+  const probability = answer.noul;
+  logActivity({
+    level: "info",
+    kind: "page-error",
+    message: `Checked whether the page claims an error: ${formatProbability(probability)}.`,
+    request: answerResult.request,
+    response: answerResult.response,
+  });
+  return {
+    claimsError: pageErrorClaimConfirmed(probability),
+    probability,
   };
 }
 
@@ -1157,11 +1237,13 @@ async function extractPageContent(input: {
   settings: Settings;
   signal: AbortSignal;
   usage: UsageTotals;
+  initialFullText?: FullTextExtraction;
 }): Promise<PageExtractionOutcome> {
-  const { client, tabId, prepared, targets, checks, settings, signal, usage } = input;
+  const { client, tabId, prepared, targets, checks, settings, signal, usage, initialFullText } =
+    input;
   const texts: Record<string, string> = {};
   const extractions: Record<string, TargetExtraction> = {};
-  let pageExtraction: FullTextExtraction | undefined;
+  let pageExtraction: FullTextExtraction | undefined = initialFullText;
 
   const getFullText = async (): Promise<FullTextExtraction> => {
     if (!pageExtraction) {

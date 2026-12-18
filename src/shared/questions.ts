@@ -73,6 +73,37 @@ export interface CheckQuestionPlan {
   keyToCheck: Record<string, Check>;
 }
 
+export interface PageErrorQuestionPlan {
+  state: unknown;
+  questions: JevQuestions;
+  key: string;
+}
+
+export function buildPageErrorQuestionPlan(
+  page: { title: string; url: string },
+  text: string,
+): PageErrorQuestionPlan {
+  const key = "page_error";
+  return {
+    state: {
+      page: { title: page.title, url: page.url },
+      text,
+    },
+    questions: {
+      [key]: {
+        type: "noul",
+        instructions: "Does the page claim there was an error?",
+        criteria: {
+          true: "The page itself states or clearly indicates that an error occurred, the request failed, or the requested content is unavailable, such as an error message, server error, page not found, or removed listing.",
+          false:
+            "The page shows ordinary content without claiming that an error occurred. Mentions of errors in articles, documentation, or unrelated content do not count.",
+        },
+      },
+    },
+    key,
+  };
+}
+
 export interface ResolvedCheckGroup {
   targetKey: string;
   context: string;

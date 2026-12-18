@@ -19,6 +19,7 @@ export const DEFAULT_SCORE_THRESHOLD = 0;
 
 export const EXISTS_YES_THRESHOLD = 0.7;
 export const EXISTS_NO_THRESHOLD = 0.3;
+export const PAGE_ERROR_YES_THRESHOLD = 0.9;
 export const CHOICE_UNCERTAIN_MIN_TOP = 0.5;
 export const SELECTOR_TOP_CANDIDATES = 3;
 export const MIN_USABLE_TARGET_CHARS = 1;
