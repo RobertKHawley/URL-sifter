@@ -61,7 +61,8 @@ export function ScreenStep({
     settings,
     setActiveStep,
   } = state;
-  const resizable = useResizableTable(5, state.sourceText);
+  const showPageExpressions = pageExpressions.length > 0;
+  const resizable = useResizableTable(showPageExpressions ? 6 : 5, state.sourceText);
 
   if (!dataset) {
     return (
@@ -389,6 +390,12 @@ export function ScreenStep({
                   Checks
                   <ColumnResizeHandle index={4} onStart={resizable.startColumnResize} />
                 </th>
+                {showPageExpressions ? (
+                  <th>
+                    Expressions
+                    <ColumnResizeHandle index={5} onStart={resizable.startColumnResize} />
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
@@ -457,6 +464,15 @@ export function ScreenStep({
                           : <span className="subtle">—</span>}
                       </div>
                     </td>
+                    {showPageExpressions ? (
+                      <td>
+                        <ExpressionResults
+                          expressions={pageExpressions}
+                          rules={rowState?.page?.rules}
+                          legacyRule={rowState?.page?.rule}
+                        />
+                      </td>
+                    ) : null}
                   </tr>
                 );
               })}

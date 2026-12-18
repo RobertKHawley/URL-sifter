@@ -65,8 +65,9 @@ export function ResultsStep() {
   const [visibleCount, setVisibleCount] = useState(50);
   const [exportFormat, setExportFormat] = useState<ExportFormat>("tsv");
   const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
+  const showPageExpressions = pageExpressions.length > 0;
   const resizable = useResizableTable(
-    dataset ? dataset.columns.length + 4 : 0,
+    dataset ? dataset.columns.length + (showPageExpressions ? 5 : 4) : 0,
     state.sourceText,
   );
 
@@ -339,11 +340,17 @@ export function ResultsStep() {
                     Checks
                     <ColumnResizeHandle index={2} onStart={resizable.startColumnResize} />
                   </th>
+                  {showPageExpressions ? (
+                    <th>
+                      Expressions
+                      <ColumnResizeHandle index={3} onStart={resizable.startColumnResize} />
+                    </th>
+                  ) : null}
                   {dataset.columns.map((column, index) => (
                     <th key={`${column}_${index}`} className={index === urlColumnIndex ? "url-column" : ""}>
                       {column}
                       <ColumnResizeHandle
-                        index={3 + index}
+                        index={3 + (showPageExpressions ? 1 : 0) + index}
                         onStart={resizable.startColumnResize}
                       />
                     </th>
@@ -351,7 +358,7 @@ export function ResultsStep() {
                   <th>
                     Actions
                     <ColumnResizeHandle
-                      index={dataset.columns.length + 3}
+                      index={dataset.columns.length + 3 + (showPageExpressions ? 1 : 0)}
                       onStart={resizable.startColumnResize}
                     />
                   </th>
@@ -538,6 +545,15 @@ function ResultRow({
               : <span className="subtle">—</span>}
           </div>
         </td>
+        {pageExpressions.length > 0 ? (
+          <td>
+            <ExpressionResults
+              expressions={pageExpressions}
+              rules={page?.rules}
+              legacyRule={page?.rule}
+            />
+          </td>
+        ) : null}
         {columns.map((_, columnIndex) => (
           <td key={columnIndex} className={columnIndex === urlColumnIndex ? "url-cell" : ""}>
             {cells[columnIndex] || "—"}
@@ -592,7 +608,7 @@ function ResultRow({
       </tr>
       {expanded ? (
         <tr className="detail-row">
-          <td colSpan={columns.length + 4}>
+          <td colSpan={columns.length + (pageExpressions.length > 0 ? 5 : 4)}>
             <RowDetail
               rowIndex={rowIndex}
               row={row}

@@ -382,6 +382,13 @@ try {
   await appPage.getByRole("button", { name: /^Start new screening$/ }).click();
   await appPage.getByText(/3 of 3 queued rows processed/).waitFor({ timeout: 60_000 });
 
+  // Page expressions are labelled next to the check outcomes in the results table.
+  await appPage.getByRole("button", { name: "View results" }).first().click();
+  await appPage.getByRole("table").last().waitFor();
+  const evaluatedResultsText = await appPage.locator(".results-table").innerText();
+  assert.match(evaluatedResultsText, /Always pass page gate/);
+  await appPage.locator(".step-link").nth(3).click();
+
   // Third run: reuse cached link outcomes. This must make no TypeSafe calls.
   await appPage.getByRole("button", { name: "Configure another run" }).click();
   await appPage.getByRole("button", { name: "Settings" }).first().click();
@@ -412,6 +419,7 @@ try {
   assert.match(resultsText, /Matched/);
   assert.match(resultsText, /Skipped/);
   assert.match(resultsText, /Filtered out/);
+  assert.match(resultsText, /Expressions/i);
   assert.doesNotMatch(resultsText, /Duplicate URL/);
   assert.equal(
     await appPage.locator(".results-table tbody tr.result-row").count(),
