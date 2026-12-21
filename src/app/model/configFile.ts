@@ -1,6 +1,5 @@
 import {
   DEFAULT_NO_THRESHOLD,
-  DEFAULT_SCORE_THRESHOLD,
   DEFAULT_SETTINGS,
   DEFAULT_YES_THRESHOLD,
   MAX_CONTEXT_ENTRY_CHARS,
@@ -18,7 +17,6 @@ import type {
   ContextMode,
   Filter,
   LogicExpression,
-  LogicRule,
   PresetConfig,
   TargetSpec,
   WorkspaceData,
@@ -151,8 +149,6 @@ function normalizeConfig(config: Record<string, unknown>): PresetConfig {
     pageExpressions: Array.isArray(source.pageExpressions)
       ? normalizeList(source.pageExpressions, "page expression", normalizeExpression)
       : undefined,
-    prefilterRule: normalizeLegacyRule(source.prefilterRule),
-    pageRule: normalizeLegacyRule(source.pageRule),
     reuseCachedLinks: source.reuseCachedLinks === true,
   };
 }
@@ -284,15 +280,6 @@ function normalizeExpression(value: unknown, index: number): LogicExpression | n
     id: stringValue(value.id, `expression_import_${index + 1}`),
     name: stringValue(value.name, `Expression ${index + 1}`),
     expression: stringValue(value.expression),
-    scoreThreshold: finiteNumber(value.scoreThreshold, DEFAULT_SCORE_THRESHOLD),
-  };
-}
-
-function normalizeLegacyRule(value: unknown): LogicRule | undefined {
-  if (!isRecord(value)) return undefined;
-  return {
-    expression: stringValue(value.expression),
-    scoreThreshold: finiteNumber(value.scoreThreshold, DEFAULT_SCORE_THRESHOLD),
   };
 }
 

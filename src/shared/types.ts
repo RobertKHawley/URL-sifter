@@ -53,7 +53,6 @@ export interface Settings {
 
 export interface LogicRule {
   expression: string;
-  scoreThreshold: number;
 }
 
 export interface LogicExpression extends LogicRule {
@@ -62,10 +61,8 @@ export interface LogicExpression extends LogicRule {
 }
 
 export interface LogicEvaluation {
-  kind: "boolean" | "score";
-  value: number | boolean;
+  value: boolean;
   passed: boolean;
-  threshold?: number;
 }
 
 export type FilterKind = "jev" | "number" | "text" | "category";

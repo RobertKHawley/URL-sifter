@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import {
   DEFAULT_NO_THRESHOLD,
-  DEFAULT_SCORE_THRESHOLD,
   DEFAULT_SETTINGS,
   DEFAULT_YES_THRESHOLD,
   MAX_CONTEXT_ENTRIES,
@@ -192,7 +191,6 @@ function newExpression(expressions: LogicExpression[]): LogicExpression {
     id: makeId("expression"),
     name: `Expression ${number}`,
     expression: "",
-    scoreThreshold: DEFAULT_SCORE_THRESHOLD,
   };
 }
 
@@ -465,16 +463,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       prefilter.error = "Pre-screening was interrupted when the extension tab closed.";
     }
 
-    const prefilterExpressions = normalizeLogicExpressions(
-      record.prefilterExpressions,
-      record.prefilterRule,
-      "expr_prefilter_legacy",
-    );
-    const pageExpressions = normalizeLogicExpressions(
-      record.pageExpressions,
-      record.pageRule,
-      "expr_page_legacy",
-    );
+    const prefilterExpressions = normalizeLogicExpressions(record.prefilterExpressions);
+    const pageExpressions = normalizeLogicExpressions(record.pageExpressions);
     const contexts = normalizeContextEntries(record.contexts);
     const filters = rebindContextReferences(
       resolveFilterColumns(
@@ -483,39 +473,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       ),
       contexts,
     );
-    const migratedRows = rows.map((row) => {
-      let next = row;
-      if (
-        !Array.isArray(record.prefilterExpressions) &&
-        prefilterExpressions.length === 1 &&
-        row.prefilter?.rule &&
-        !row.prefilter.rules
-      ) {
-        next = {
-          ...next,
-          prefilter: {
-            ...row.prefilter,
-            rules: { [prefilterExpressions[0]!.id]: row.prefilter.rule },
-          },
-        };
-      }
-      if (
-        !Array.isArray(record.pageExpressions) &&
-        pageExpressions.length === 1 &&
-        row.page?.rule &&
-        !row.page.rules
-      ) {
-        next = {
-          ...next,
-          page: {
-            ...next.page!,
-            rules: { [pageExpressions[0]!.id]: row.page.rule },
-          },
-        };
-      }
-      return next;
-    });
-
+    const migratedRows = rows;
     set({
       ...emptyWorkspace(),
       sourceText: record.sourceText,
@@ -905,16 +863,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       targets: config.targets.map((target) => ({ ...target })),
       checks: rebindContextReferences(migrateRefs(config.checks, "c"), contexts),
       contexts,
-      prefilterExpressions: normalizeLogicExpressions(
-        config.prefilterExpressions,
-        config.prefilterRule,
-        "expr_prefilter_preset_legacy",
-      ),
-      pageExpressions: normalizeLogicExpressions(
-        config.pageExpressions,
-        config.pageRule,
-        "expr_page_preset_legacy",
-      ),
+      prefilterExpressions: normalizeLogicExpressions(config.prefilterExpressions),
+      pageExpressions: normalizeLogicExpressions(config.pageExpressions),
       reuseCachedLinks: config.reuseCachedLinks ?? false,
       settings: {
         ...state.settings,

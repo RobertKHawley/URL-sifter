@@ -231,7 +231,7 @@ try {
   assert.match(await filterCard.innerText(), /Thresholds are off/);
   await filterThresholdsToggle.check();
 
-  // Named expressions start empty. A new expression defaults to a score threshold of 0.
+  // Named expressions start empty and must return a boolean.
   const prefilterExpressions = appPage.locator(".expression-list");
   await prefilterExpressions.getByText("No expressions.").waitFor();
   await prefilterExpressions.getByRole("button", { name: "Add expression" }).click();
@@ -241,9 +241,14 @@ try {
     .getByLabel("Expression 1 logic")
     .fill("f1 > 0.01");
   assert.equal(
-    await prefilterExpression.getByLabel("Expression 1 score threshold").inputValue(),
-    "0",
-    "a new expression starts with a score threshold of 0",
+    await prefilterExpression.locator(".logic-threshold").count(),
+    0,
+    "expressions no longer have a score threshold",
+  );
+  assert.equal(
+    await prefilterExpression.getByRole("button", { name: "COUNT_TOTAL()" }).count(),
+    1,
+    "the expression palette exposes all functions",
   );
 
   // The expression always passes, but it is an additional condition: the individual

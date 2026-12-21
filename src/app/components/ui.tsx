@@ -128,8 +128,9 @@ export function ThresholdControl({
       <div className="threshold-note">
         {!enabled ? (
           <>
-            Thresholds are off. The probability is still available to expressions and does not
-            gate the default result.
+            Thresholds are off. The probability is still available to expressions, PASS(ref) is
+            treated as true, and zero-argument aggregates skip this check. It does not gate the
+            default result.
           </>
         ) : error ? (
           <span className="field-error">{error}</span>

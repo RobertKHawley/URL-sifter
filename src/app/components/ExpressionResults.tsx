@@ -41,12 +41,7 @@ export function ExpressionResults({
           <div className="detail-check" key={entry.key}>
             <div>
               <strong>{entry.name}</strong>
-              <span className="subtle">
-                {formatLogicValue(entry.evaluation)}
-                {entry.evaluation.kind === "score"
-                  ? ` · threshold ${entry.evaluation.threshold}`
-                  : ""}
-              </span>
+              <span className="subtle">{formatLogicValue(entry.evaluation)}</span>
             </div>
             <OutcomeBadge outcome={entry.evaluation.passed ? "pass" : "fail"} />
           </div>

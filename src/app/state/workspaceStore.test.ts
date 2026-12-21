@@ -56,7 +56,7 @@ describe("workspace condition editing", () => {
     useWorkspaceStore.setState({ ...emptyWorkspace(), hydrated: true });
   });
 
-  it("starts with no expressions and gives new expressions a zero threshold", () => {
+  it("starts with no expressions and adds named blank expressions", () => {
     const store = useWorkspaceStore.getState();
     expect(store.prefilterExpressions).toEqual([]);
     expect(store.pageExpressions).toEqual([]);
@@ -66,7 +66,6 @@ describe("workspace condition editing", () => {
     expect(expression).toMatchObject({
       name: "Expression 1",
       expression: "",
-      scoreThreshold: 0,
     });
   });
 
@@ -186,7 +185,7 @@ describe("workspace condition editing", () => {
       "Main gate copy",
       "Expression 2",
     ]);
-    expect(expressions[1]).toMatchObject({ scoreThreshold: 0 });
+    expect(expressions[1]!.expression).toBe("");
     expect(expressions[1]!.id).not.toBe(first!.id);
 
     useWorkspaceStore.getState().movePageExpression(second!.id, -1);

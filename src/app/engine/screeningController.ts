@@ -277,7 +277,26 @@ async function visitAndEvaluatePage(input: {
       enabled,
     };
   });
-  const evaluations = evaluateCompiledLogicExpressions(expressionPrograms, refValues);
+  let evaluations: Record<string, LogicEvaluation>;
+  try {
+    evaluations = evaluateCompiledLogicExpressions(expressionPrograms, refValues);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Expression evaluation failed.";
+    return {
+      kind: "evaluated",
+      prepared,
+      page: {
+        ...pageBase,
+        status: "error",
+        error: `Expression error: ${message}`,
+        note: extractionNote || undefined,
+      },
+      passed: false,
+      checkResults,
+      evaluations: {},
+      failureText: `Expression error: ${message}`,
+    };
+  }
   const checksPassed = enabledChecksPassed(refValues);
   const expressionsPassed = allExpressionsPassed(pageExpressions, evaluations);
   const passed = checksPassed && expressionsPassed;
@@ -300,11 +319,7 @@ async function visitAndEvaluatePage(input: {
   for (const expression of pageExpressions) {
     const evaluation = evaluations[expression.id];
     if (!evaluation || evaluation.passed) continue;
-    failureParts.push(
-      evaluation.kind === "score"
-        ? `Expression “${expression.name}” scored ${formatLogicValue(evaluation)}, below ${evaluation.threshold}.`
-        : `Expression “${expression.name}” returned false.`,
-    );
+    failureParts.push(`Expression “${expression.name}” returned false.`);
   }
   const failureText = failureParts.join(" ");
 
@@ -1792,7 +1807,7 @@ function summarizeChecks(
     const evaluation = evaluations[expression.id];
     if (!evaluation) continue;
     lines.push(
-      `Expression “${expression.name}”: ${formatLogicValue(evaluation)}${evaluation.kind === "score" ? ` (threshold ${evaluation.threshold})` : ""} — ${evaluation.passed ? "pass" : "fail"}`,
+      `Expression “${expression.name}”: ${formatLogicValue(evaluation)} — ${evaluation.passed ? "pass" : "fail"}`,
     );
   }
   return lines.join("\n");

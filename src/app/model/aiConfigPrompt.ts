@@ -130,16 +130,14 @@ const EXAMPLE_CONFIG = {
       {
         id: "prefilter_gate",
         name: "Category gate",
-        expression: "f1",
-        scoreThreshold: 0.6,
+        expression: "f1 > 0.6",
       },
     ],
     pageExpressions: [
       {
         id: "page_gate",
         name: "Relevance gate",
-        expression: "c1",
-        scoreThreshold: 0.6,
+        expression: "c1 > 0.6",
       },
     ],
     reuseCachedLinks: false,
@@ -195,7 +193,7 @@ Field rules:
 - \`checks\` is an array of page yes/no questions. Each check needs a unique safe \`ref\` like \`c1\`, a unique \`label\`, an \`id\`, a \`targetId\` that is either one of the target ids or \`"page"\` for the full page, a yes/no \`question\`, the same context fields as filters, thresholds, and the same boolean fields as filters. Set \`thresholdsEnabled\` to \`false\` when a check should only feed expressions and not gate pages. At least one page check is required to start a run.
 - \`contexts\` is an array of reusable context-library entries: \`{ "id", "name", "text", "createdAt", "updatedAt" }\`. Filters and checks in saved mode reference these ids through \`contextIds\`; multiple ids may be selected. Use millisecond timestamps for \`createdAt\` and \`updatedAt\`, or omit them and let the importer fill in the current time. Use an empty array when no reusable context is needed.
 - \`settings\` must contain \`delayMs\` (0–60000), \`settleMs\` (0–30000), \`maxTextChars\` (1000–60000), \`onUncertain\` (\`"skip"\` or \`"pass"\`), \`pauseOnMatch\` (boolean), and \`selectorMode\` (\`"manual"\`, \`"manual-first"\`, \`"automatic"\`, or \`"automatic-first"\`).
-- \`prefilterExpressions\` and \`pageExpressions\` are arrays of named expressions: \`{ "id", "name", "expression", "scoreThreshold" }\`. Every expression is an additional condition and all must pass. Expressions reference filter refs (\`f1\`) or check refs (\`c1\`) and support \`AND\`/\`*\`, \`OR\`/\`+\`, \`NOT\`, arithmetic, comparisons, parentheses, \`COUNT()\`, and \`SUM()\`. A boolean result passes when true; a score result passes at or above \`scoreThreshold\`. New expressions default to a threshold of 0. Use empty arrays when no expressions are needed.
+- \`prefilterExpressions\` and \`pageExpressions\` are arrays of named expressions: \`{ "id", "name", "expression" }\`. Every expression is an additional condition and all must pass. Each expression must be non-empty and return a boolean; there is no threshold field. Expressions reference filter refs (\`f1\`) or check refs (\`c1\`) as float scores in 0–1, and \`PASS(ref)\` as the boolean threshold verdict (true when that check's thresholds are switched off). Types are strict: booleans, floats, and integers never mix implicitly. Float literals require a decimal point (\`1.0\`), integer literals do not (\`1\`), and \`INT_TO_FLOAT(integerExpr)\` converts an integer to a float. Floats support \`+ - * /\` and comparisons \`<\` and \`>\` only (write \`NOT (f1 < 0.7)\` for ≥); integers support \`+ -\` and \`< > <= >= = !=\`; booleans support \`NOT\`, \`AND\`, \`OR\`, \`=\`, and \`!=\`. There is no \`IS\`, no \`==\`, no unary plus, and unary minus works on floats and integers. Precedence follows standard arithmetic and logic (brackets, unary minus, \`* /\`, \`+ -\`, comparisons/equality, \`NOT\`, \`AND\`, \`OR\`), comparisons chain left-to-right, and division by zero is an error. Functions: \`ANY(...)\`, \`ALL(...)\`, \`COUNT(...)\`, and \`COUNT_TOTAL(...)\` take boolean arguments (COUNT counts true, COUNT_TOTAL counts all arguments); \`SUM(...)\` takes float arguments; \`INT_SUM(...)\` takes one or more integer arguments. Zero-argument \`ANY()\`, \`ALL()\`, \`COUNT()\`, \`COUNT_TOTAL()\`, and \`SUM()\` aggregate only checks with thresholds enabled. Use empty arrays when no expressions are needed.
 - \`reuseCachedLinks\` is a boolean.
 - All ids must be unique, all labels must be unique within their stage, and all refs must be unique safe identifiers. Keep thresholds and scoring rules explainable from my request. Do not invent unrelated requirements.
 

@@ -11,7 +11,7 @@ import {
 } from "../../shared/logic";
 import type { LogicRefValue } from "../../shared/logic";
 import { buildFilterQuestionPlan } from "../../shared/questions";
-import type { CheckResult, PrefilterResult } from "../../shared/types";
+import type { CheckResult, LogicEvaluation, PrefilterResult } from "../../shared/types";
 import { parseHttpUrl } from "../../shared/url";
 import { prefilterSignature } from "../model/signatures";
 import { hasPrefilterConditions } from "../model/status";
@@ -216,7 +216,19 @@ export async function startPrefilter(): Promise<void> {
           enabled,
         };
       });
-      const evaluations = evaluateCompiledLogicExpressions(expressionPrograms, refValues);
+      let evaluations: Record<string, LogicEvaluation>;
+      try {
+        evaluations = evaluateCompiledLogicExpressions(expressionPrograms, refValues);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Expression evaluation failed.";
+        commitRow(rowIndex, {
+          status: "filtered",
+          checks,
+          error: `Expression error: ${message}`,
+        });
+        continue;
+      }
       const filtersPassed = enabledChecksPassed(refValues);
       const expressionsPassed = allExpressionsPassed(prefilterExpressions, evaluations);
       const passed = filtersPassed && expressionsPassed;

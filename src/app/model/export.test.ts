@@ -50,10 +50,10 @@ function makeWorkspace(): WorkspaceData {
     ],
     contexts: [],
     prefilterExpressions: [
-      { id: "pe1", name: "Audio gate", expression: "f1", scoreThreshold: 0.5 },
+      { id: "pe1", name: "Audio gate", expression: "f1 > 0.5" },
     ],
     pageExpressions: [
-      { id: "ce1", name: "Stock gate", expression: "c1", scoreThreshold: 0.5 },
+      { id: "ce1", name: "Stock gate", expression: "c1 > 0.5" },
     ],
     reuseCachedLinks: false,
     settings: { ...DEFAULT_SETTINGS },
@@ -63,7 +63,7 @@ function makeWorkspace(): WorkspaceData {
           status: "passed",
           checks: { f1: { probability: 0.92, verdict: "yes", outcome: "pass" } },
           rules: {
-            pe1: { kind: "score", value: 0.92, passed: true, threshold: 0.5 },
+            pe1: { value: true, passed: true },
           },
         },
         page: {
@@ -72,7 +72,7 @@ function makeWorkspace(): WorkspaceData {
           pageTitle: "Aurora Headphones",
           checks: { c1: { probability: 0.81, verdict: "yes", outcome: "pass" } },
           rules: {
-            ce1: { kind: "score", value: 0.81, passed: true, threshold: 0.5 },
+            ce1: { value: true, passed: true },
           },
           extractions: {
             t1: {
@@ -178,13 +178,13 @@ describe("export", () => {
         "92.0%",
         "Yes",
         "81.0%",
-        "Audio gate: 0.92",
+        "Audio gate: true",
         "true",
-        "Stock gate: 0.81",
+        "Stock gate: true",
         "true",
-        "0.92",
         "true",
-        "0.81",
+        "true",
+        "true",
         "true",
         "main > section",
         "cache",

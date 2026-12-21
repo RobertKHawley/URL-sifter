@@ -1581,7 +1581,137 @@ p {
 .logic-expression {
   font-family: var(--mono);
   font-size: 0.82rem;
-  min-height: 82px;
+  min-height: 96px;
+}
+
+.logic-editor-shell {
+  position: relative;
+}
+
+.logic-highlight {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.logic-expression--input {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--ink);
+}
+
+.logic-expression--input:disabled {
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.logic-expression--input::placeholder {
+  color: var(--muted-2);
+  -webkit-text-fill-color: var(--muted-2);
+  opacity: 1;
+}
+
+.logic-expression--input::selection {
+  background: rgba(20, 184, 166, 0.24);
+}
+
+.logic-editor-shell--disabled {
+  opacity: 0.62;
+}
+
+.logic-bracket {
+  font-weight: 700;
+}
+
+.logic-bracket--boolean {
+  color: #6d28d9;
+}
+
+.logic-bracket--float {
+  color: #0f766e;
+}
+
+.logic-bracket--integer {
+  color: #b45309;
+}
+
+.logic-bracket--unknown {
+  color: var(--muted-2);
+}
+
+.logic-type-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.logic-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.logic-legend-item--result {
+  margin-left: auto;
+  font-weight: 600;
+  color: #475569;
+}
+
+.logic-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.logic-swatch--boolean {
+  background: #6d28d9;
+}
+
+.logic-swatch--float {
+  background: #0f766e;
+}
+
+.logic-swatch--integer {
+  background: #b45309;
+}
+
+.logic-palette-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.logic-palette-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.67rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
 }
 
 .logic-toolbar {
@@ -1635,28 +1765,25 @@ p {
   white-space: nowrap;
 }
 
-.logic-toolbar-divider {
-  width: 1px;
-  align-self: stretch;
-  background: var(--line);
-  margin: 0 3px;
+.logic-chip--boolean {
+  border-color: #ddd6fe;
+  background: #f5f3ff;
 }
 
-.logic-threshold {
-  display: flex;
-  align-items: flex-end;
-  gap: 14px;
-  flex-wrap: wrap;
+.logic-chip--float {
+  border-color: #99f6e4;
+  background: #f0fdfa;
 }
 
-.input--short {
-  width: 130px;
+.logic-chip--integer {
+  border-color: #fde68a;
+  background: #fffbeb;
 }
 
-.logic-threshold .subtle {
-  flex: 1;
-  min-width: 220px;
-  padding-bottom: 3px;
+.logic-chip--digit {
+  min-width: 28px;
+  justify-content: center;
+  padding: 4px 6px;
 }
 
 .link-cache-panel {

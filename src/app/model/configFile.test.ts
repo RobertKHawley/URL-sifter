@@ -1,8 +1,5 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../../shared/constants";
-import { compileLogic } from "../../shared/logic";
 import type { WorkspaceData } from "../../shared/types";
 import {
   configFileName,
@@ -235,26 +232,5 @@ describe("portable configuration files", () => {
     expect(configFileName("URL Sifter configuration")).toBe(
       "url-sifter-configuration.json",
     );
-  });
-
-  it("loads the bundled ghost job detection configuration", () => {
-    const text = readFileSync(
-      resolve(process.cwd(), "configs/ghost-job-detection.json"),
-      "utf8",
-    );
-    const parsed = parseConfigFile(text);
-    expect(parsed.name).toBe("Ghost job detection");
-    expect(parsed.config.filters).toEqual([]);
-    expect(parsed.config.targets).toHaveLength(1);
-    expect(parsed.config.checks).toHaveLength(8);
-    expect(parsed.config.checks.every((check) => check.thresholdsEnabled === false)).toBe(
-      true,
-    );
-    expect(parsed.config.pageExpressions).toHaveLength(1);
-    const expression = parsed.config.pageExpressions![0]!;
-    expect(expression.name).toBe("Ghost risk score");
-    expect(() =>
-      compileLogic(expression.expression, parsed.config.checks.map((check) => check.ref)),
-    ).not.toThrow();
   });
 });

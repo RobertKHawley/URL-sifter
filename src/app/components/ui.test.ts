@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { ExpressionListEditor } from "./ExpressionListEditor";
 import { OutcomeBadge, ThresholdControl } from "./ui";
 
 describe("inverted result presentation", () => {
@@ -75,5 +76,61 @@ describe("inverted result presentation", () => {
       createElement(OutcomeBadge, { outcome: "unscored" }),
     );
     expect(badge).toBe("");
+  });
+});
+
+describe("expression editor", () => {
+  it("renders clickable palettes, typed brackets, and no score threshold", () => {
+    const markup = renderToStaticMarkup(
+      createElement(ExpressionListEditor, {
+        title: "Expressions",
+        description: "Description",
+        emptyText: "Empty",
+        expressions: [
+          {
+            id: "e1",
+            name: "Gate",
+            expression: "((f1 + 0.5) > 0.7) AND (COUNT(PASS(f2)) = 1)",
+          },
+        ],
+        refs: [
+          { ref: "f1", label: "First" },
+          { ref: "f2", label: "Second" },
+        ],
+        stageLabel: "check",
+        onAdd: () => undefined,
+        onChange: () => undefined,
+        onRemove: () => undefined,
+        onMove: () => undefined,
+        onDuplicate: () => undefined,
+      }),
+    );
+    expect(markup).toContain("logic-bracket--boolean");
+    expect(markup).toContain("logic-bracket--float");
+    expect(markup).toContain("logic-bracket--integer");
+    expect(markup).toContain("COUNT_TOTAL()");
+    expect(markup).toContain("INT_TO_FLOAT()");
+    expect(markup).toContain("PASS(f2)");
+    expect(markup).toContain("Returns boolean");
+    expect(markup).not.toContain("Score threshold");
+  });
+
+  it("shows an error for a blank expression", () => {
+    const markup = renderToStaticMarkup(
+      createElement(ExpressionListEditor, {
+        title: "Expressions",
+        description: "Description",
+        emptyText: "Empty",
+        expressions: [{ id: "e1", name: "Blank", expression: "" }],
+        refs: [{ ref: "f1", label: "First" }],
+        stageLabel: "filter",
+        onAdd: () => undefined,
+        onChange: () => undefined,
+        onRemove: () => undefined,
+        onMove: () => undefined,
+        onDuplicate: () => undefined,
+      }),
+    );
+    expect(markup).toContain("empty");
   });
 });

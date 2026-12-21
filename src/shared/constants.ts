@@ -15,7 +15,6 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export const DEFAULT_YES_THRESHOLD = 0.7;
 export const DEFAULT_NO_THRESHOLD = 0.3;
-export const DEFAULT_SCORE_THRESHOLD = 0;
 
 export const EXISTS_YES_THRESHOLD = 0.7;
 export const EXISTS_NO_THRESHOLD = 0.3;

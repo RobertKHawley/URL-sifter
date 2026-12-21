@@ -5,7 +5,7 @@ A cross-browser Manifest V3 extension for screening arbitrary web pages with [Ty
 | Area | What it does |
 | --- | --- |
 | Row pre-screen | Local number, text, and category rules run without an API call; optional Jev Noul questions add calibrated probabilities with per-filter thresholds. Filters can be flipped, bypassed, reordered, and combined with expressions. URL validation and dataset-level deduplication run first. The stage is skipped entirely when no filters or expressions are configured. |
-| Expressions | Multiple named pass expressions per stage. Combine answers with brackets, `AND`/`OR`/`NOT`, arithmetic, comparisons, `COUNT()`, `SUM()`, and a score threshold. Every expression is an additional condition. |
+| Expressions | Multiple named boolean expressions per stage with strict float, integer, and boolean types. Use brackets, `AND`/`OR`/`NOT`, float and integer arithmetic, comparisons, `PASS(ref)`, `COUNT()`, `COUNT_TOTAL()`, `SUM()`, `INT_SUM()`, and `INT_TO_FLOAT()`. Every expression must return a boolean and is an additional condition. |
 | Page targets | Optional natural-language targets such as “product overview” or “shipping details”. Selector discovery supports manual-only, manual-first, automatic-only, and automatic-first (default) modes. The chosen selection is cached for that page structure. When boxes overlap, Tab / Shift+Tab cycles the boxes under the cursor. |
 | Page checks | Yes/no questions on a target or the full page, with optional yes/no flipping or threshold bypass. Questions sharing the same page text and context are bundled; different contexts are judged in parallel. |
 | Context library | Reusable reference text stored in Settings. A filter or check can use no context, typed context for that question, or multiple saved contexts. |
@@ -41,8 +41,8 @@ Use `npm run build:chrome` or `npm run build:firefox` to build one target. The t
 
 1. **Data**: choose a local CSV, TSV, tab-separated text, or JSON file, or paste CSV/TSV data. The first row must be the header. Delimiters are detected automatically, JSON can be an array of objects, an array of arrays, or an object with `columns` and `rows`, then choose the URL column and decide whether to deduplicate normalized URLs. With deduplication on, later rows with the same URL are removed from the preview and queue, and turning it off restores them from the original source. Imported data is stored internally as canonical TSV so saved workspaces stay stable. Drag a column edge to widen it past an ellipsis, or a row's bottom edge to change its height; the preview, pre-screen results, queue, and results tables are adjustable. Data is held in IndexedDB in the extension origin.
 2. **Settings**: add your TypeSafe API key. It is encrypted with AES-GCM; the non-extractable key is stored in IndexedDB and the ciphertext in `chrome.storage.local`. Use **Test connection** to verify the endpoint and model. The same dialog holds run behavior, page-target selection mode, the reusable **context library**, and cache controls. Add context entries by typing or pasting text, or upload a `.txt`/`.md` file.
-3. **Pre-screen**: add row filters. Each filter targets a column (or, for text, the whole row). Choose **Jev question** for a yes/no question with calibrated probabilities, or a local **Numeric comparison**, **Text match**, or **Category values** rule. Numeric rules support less/greater/equals/between; text rules support exact, contains, starts-with, ends-with, and negative variants with optional case sensitivity; category rules list the unique values already present in the column and can show or hide selected values. Local rules make no TypeSafe request and still feed a pass score to expressions. Jev filter defaults are pass at ≥ 70% and fail at ≤ 30%; between the thresholds is *uncertain*. The run policy controls whether uncertain rows pass. Use **Flip yes/no** to swap the pass/fail labels and treat the opposite answer as Yes. The green boundary always means pass and the red boundary always means fail. Result badges keep the pass/fail colour and show the answer that produced it, so an inverted pass is labelled No. Use **Use thresholds** to turn a Jev filter's gating off while keeping its probability available to expressions. Each Jev filter also has a **Context** selector: no context, context typed for that question, or one or more saved contexts. Only the typed mode shows a text box. Reorder filters with the arrow buttons, or duplicate one to create a variant. Changing any pre-screen setting clears previous pre-screen and page results so they cannot be mistaken for results from the new criteria. If no filters or expressions are configured, pre-screening is skipped, rows without a URL are excluded, and other rows go straight to page checks.
-4. **Pre-screen expressions**: optionally add named row-level expressions. Every filter with thresholds enabled must pass, and every expression must also pass. Expressions start empty; each new expression defaults to a score threshold of `0`. Reorder or duplicate expressions as needed.
+3. **Pre-screen**: add row filters. Each filter targets a column (or, for text, the whole row). Choose **Jev question** for a yes/no question with calibrated probabilities, or a local **Numeric comparison**, **Text match**, or **Category values** rule. Numeric rules support less/greater/equals/between; text rules support exact, contains, starts-with, ends-with, and negative variants with optional case sensitivity; category rules list the unique values already present in the column and can show or hide selected values. Local rules make no TypeSafe request and still feed a pass score to expressions. Jev filter defaults are pass at ≥ 70% and fail at ≤ 30%; between the thresholds is *uncertain*. The run policy controls whether uncertain rows pass. Use **Flip yes/no** to swap the pass/fail labels and treat the opposite answer as Yes. The green boundary always means pass and the red boundary always means fail. Result badges keep the pass/fail colour and show the answer that produced it, so an inverted pass is labelled No. Use **Use thresholds** to turn a Jev filter's gating off while keeping its probability and `PASS()` verdict available to expressions. Each Jev filter also has a **Context** selector: no context, context typed for that question, or one or more saved contexts. Only the typed mode shows a text box. Reorder filters with the arrow buttons, or duplicate one to create a variant. Changing any pre-screen setting clears previous pre-screen and page results so they cannot be mistaken for results from the new criteria. If no filters or expressions are configured, pre-screening is skipped, rows without a URL are excluded, and other rows go straight to page checks.
+4. **Pre-screen expressions**: optionally add named row-level expressions. Every filter with thresholds enabled must pass, and every expression must also pass. Each expression must be non-empty and return a boolean. Use the clickable Boolean, Float, and Integer palettes; bracket colours show the inferred result type of each group. Reorder or duplicate expressions as needed.
 5. **Page checks**: optionally add page targets and descriptions. Choose a **Page target selection** mode in Settings:
    - **Automatic first, then manual** (default) asks Jev to choose a region and only opens the manual picker when Jev is unsure.
    - **Automatic only** never opens the manual picker.
@@ -76,40 +76,68 @@ The extension never asks an LLM to invent a selector. Code generates candidate s
 
 ## Expression language
 
-Expressions are code-side arithmetic over Jev scores and thresholded check outcomes. Jev still makes each judgment; an expression only combines those judgments. Each stage can have several named expressions, and all of them must pass.
+Expressions combine Jev scores and thresholded verdicts into a boolean condition. Jev still makes each judgment; an expression only combines those judgments. Each stage can have several named expressions, and all must pass. Every expression must be non-empty and return a boolean; there is no score threshold field.
+
+### Types
+
+Types are strict: booleans, floats, and integers never mix implicitly.
+
+- **Float:** score refs `f1` / `c1` (values 0–1), decimal literals such as `1.0`, `+ - * /`, comparisons `<` and `>` only, `SUM(...)`, and `INT_TO_FLOAT(integerExpr)`.
+- **Integer:** integer literals such as `1`, `+ -` only (no `*` or `/`), comparisons `< > <= >= = !=`, `COUNT(...)`, `COUNT_TOTAL(...)`, and `INT_SUM(...)`.
+- **Boolean:** `TRUE`, `FALSE`, `PASS(ref)`, `ANY(...)`, `ALL(...)`, comparisons, `NOT`, `AND`, `OR`, `=`, and `!=`.
+
+Float equality and inclusive float comparisons are not available. Write `NOT (f1 < 0.7)` for “greater than or equal to 0.7” and `NOT (f1 > 0.3)` for “less than or equal to 0.3”. There is no `IS`, no `==`, and no unary plus. Unary minus works on float and integer expressions.
+
+### Precedence
+
+Highest to lowest, left-to-right within each level:
+
+1. Brackets `( )`, function calls, refs, literals, `TRUE` / `FALSE`
+2. Unary `-`
+3. `*`, `/` — float only
+4. `+`, `-`
+5. Comparisons and equality: float `< >`, integer `< > <= >= = !=`, boolean `= !=`
+6. Unary `NOT`
+7. `AND`
+8. `OR`
+
+Comparisons chain left-to-right: `0 < f1 < 1.0` parses as `(0 < f1) < 1.0` and fails type checking. `NOT f1 > 0.7` means `NOT (f1 > 0.7)`. Division by zero is an evaluation error.
+
+### References and functions
 
 | Syntax | Meaning |
 | --- | --- |
-| `f1`, `c1` | The effective score (0–1) of a filter or page check. The reference chips show which is which. |
-| `AND`, `*` | Multiply scores. |
-| `OR`, `+` | Add scores. |
-| `NOT x`, `1 - x` | Invert a score. |
-| `( … )` | Group expressions. |
-| `<`, `>`, `<=`, `>=`, `=`, `!=` | Compare scores and produce a boolean. |
-| `COUNT()` | Number of enabled stage checks that passed their own yes/no thresholds. |
-| `COUNT(f1, f2)` | Number of the named checks that passed. |
-| `SUM()` | Sum of all enabled stage scores. |
-| `SUM(f1, f2)` | Sum of the named scores. |
+| `f1`, `c1` | Float score (0–1) for a filter or page check. |
+| `PASS(f1)` | Boolean threshold verdict for that check. Returns `true` when the check's thresholds are switched off. |
+| `ANY(...)` | True if any boolean argument is true. Zero arguments: any threshold-enabled check passed. |
+| `ALL(...)` | True if all boolean arguments are true. Zero arguments: all threshold-enabled checks passed. |
+| `COUNT(...)` | Number of true boolean arguments. Zero arguments: number of threshold-enabled checks that passed. |
+| `COUNT_TOTAL(...)` | Number of boolean arguments, true or false. Zero arguments: number of threshold-enabled checks. |
+| `SUM(...)` | Sum of float arguments. Zero arguments: sum of scores for threshold-enabled checks. |
+| `INT_SUM(...)` | Sum of one or more integer arguments. No zero-argument form. |
+| `INT_TO_FLOAT(x)` | Convert an integer expression to a float. |
 
-A boolean result passes when true. A numeric result passes when it is at least the expression's **score threshold**. New expressions start at `0`; raise the threshold for scores. The threshold may be greater than 1, which is useful for totals and counts. With the supported operations, scores remain non-negative: references are probabilities, addition and multiplication keep values non-negative, and `NOT` subtracts a probability from 1.
+Unknown refs, wrong argument counts, wrong argument types, and non-boolean results are validation errors. Stage validation blocks running while any expression is invalid.
 
-Examples:
+### Examples
 
 ```text
-f1 AND f2
-(f1 AND f2) OR f3
-NOT (f1 > 0.8)
-f1 > 0.7 AND f2 < 0.4
+PASS(f1) AND PASS(f2)
+(PASS(f1) OR PASS(f2)) AND NOT PASS(f3)
+NOT (f1 < 0.8)
+(f1 > 0.7) AND (f2 < 0.4)
+f1 + f2 > 1.0
 COUNT() >= 2
+COUNT_TOTAL() = 3
 SUM() > 1.5
-SUM(f1, f2) > 1.2
+INT_TO_FLOAT(COUNT()) / INT_TO_FLOAT(COUNT_TOTAL()) > 0.5
 ```
 
-`AND` and `OR` combine comparisons naturally, e.g. `f1 > 0.7 AND f2 > 0.7`. For the product of two scores, write `f1 * f2`.
+Each stage starts with no expressions, so the individual filter or check thresholds decide the result. Every expression is an additional condition: every filter or check in that stage with thresholds enabled must also pass, so an expression cannot override a failed item. Individual thresholds still control each yes/no verdict and the values counted by zero-argument `COUNT()` and `COUNT_TOTAL()`.
 
-Each stage starts with no expressions, so the individual filter or check thresholds decide the result. Every expression is an additional condition: every filter or check in that stage with thresholds enabled must also pass, so an expression cannot override a failed item. Individual thresholds still control each yes/no verdict and the values counted by `COUNT()`.
+When thresholds are off, the check still runs and its probability remains available through its score reference. It is excluded from zero-argument `COUNT()`, `COUNT_TOTAL()`, `ANY()`, `ALL()`, and `SUM()`, while `PASS(ref)` returns `true` and its threshold inputs stay visible but disabled. Explicit score references and `SUM(ref)` still use its score. Result views omit the threshold-off indicator, but the export keeps the verdict as `Off` and includes the probability.
 
-When thresholds are off, the check still runs and its probability remains available through its reference. It is excluded from the blank-expression default and from no-argument `COUNT()` and `SUM()`. Explicit score references and `SUM(ref)` still use it; `COUNT(ref)` treats it as not passing because it has no threshold verdict. Result views omit the threshold-off indicator, but the export keeps the verdict as `Off` and includes the probability.
+The expression editor provides clickable Boolean, Float, and Integer palettes and colour-coded brackets showing the inferred type of each group and function call.
 
 ## Link cache
 
@@ -138,10 +166,6 @@ Open **Presets → Configure with an AI assistant** (also linked from the Pre-sc
 - Explicit output instructions: return one complete JSON configuration in a single fenced code block that can be copied with the chat UI's copy button.
 
 Paste the returned JSON into **Presets → Or paste configuration JSON → Apply pasted configuration**, or save it as a file and import it. Use the new prompt for a fresh configuration and the edit prompt for changes to the current one.
-
-### Bundled configuration: Ghost job detection
-
-[`configs/ghost-job-detection.json`](configs/ghost-job-detection.json) is a ready-to-import configuration for reviewing job postings. It targets the full posting and adds eight risk questions: generic content, pipeline or agency language, age and posting history, ownership, role-specific detail, hiring commitment, slow-hiring roles, and recruiter/agency employers. Individual thresholds are off; a single **Ghost risk score** expression sums the six core signals and gives the two context signals half weight, matching at a score of 3 or more. Adjust that threshold after reviewing a sample of postings.
 
 ## Demo
 

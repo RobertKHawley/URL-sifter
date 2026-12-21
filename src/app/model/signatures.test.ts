@@ -51,12 +51,8 @@ function makeWorkspace(): WorkspaceData {
       },
     ],
     contexts: [],
-    prefilterExpressions: [
-      { id: "pe1", name: "Audio gate", expression: "", scoreThreshold: 0 },
-    ],
-    pageExpressions: [
-      { id: "pe2", name: "Stock gate", expression: "", scoreThreshold: 0 },
-    ],
+    prefilterExpressions: [{ id: "pe1", name: "Audio gate", expression: "" }],
+    pageExpressions: [{ id: "pe2", name: "Stock gate", expression: "" }],
     reuseCachedLinks: false,
     settings: { ...DEFAULT_SETTINGS },
     rows: [{}],
