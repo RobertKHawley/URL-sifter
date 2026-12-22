@@ -4,6 +4,16 @@
   "private": true,
   "type": "module",
   "description": "Cross-browser URL screener powered by TypeSafe Jev",
+  "license": "MIT",
+  "author": "RobertKHawley (https://github.com/RobertKHawley)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RobertKHawley/URL-sifter.git"
+  },
+  "homepage": "https://github.com/RobertKHawley/URL-sifter#readme",
+  "bugs": {
+    "url": "https://github.com/RobertKHawley/URL-sifter/issues"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

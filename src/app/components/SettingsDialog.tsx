@@ -433,6 +433,49 @@ export function SettingsDialog({
             </li>
           </ul>
         </section>
+
+        <section className="settings-section">
+          <div className="settings-heading">
+            <ShieldIcon size={20} />
+            <div>
+              <h3>About URL Sifter</h3>
+              <p>Early open-source release by RobertKHawley.</p>
+            </div>
+          </div>
+          <ul className="privacy-list">
+            <li>
+              <a
+                href="https://github.com/RobertKHawley/URL-sifter"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Source code, issues, and release notes
+              </a>
+            </li>
+            <li>
+              Licensed under the{" "}
+              <a
+                href="https://github.com/RobertKHawley/URL-sifter/blob/main/LICENSE"
+                target="_blank"
+                rel="noreferrer"
+              >
+                MIT License
+              </a>
+              . Bundled third-party components are listed in the{" "}
+              <a
+                href="https://github.com/RobertKHawley/URL-sifter/blob/main/THIRD_PARTY_NOTICES.md"
+                target="_blank"
+                rel="noreferrer"
+              >
+                third-party notices
+              </a>
+              .
+            </li>
+            <li>
+              URL Sifter is independent and is not affiliated with or endorsed by TypeSafe AI.
+            </li>
+          </ul>
+        </section>
       </div>
     </Modal>
   );

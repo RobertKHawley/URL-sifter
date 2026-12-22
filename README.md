@@ -1,5 +1,7 @@
 # URL Sifter
 
+URL Sifter is an early open-source release under the [MIT License](LICENSE), created by [RobertKHawley](https://github.com/RobertKHawley). It is not yet listed in browser extension stores; build it from source or download a packaged build from [Releases](https://github.com/RobertKHawley/URL-sifter/releases).
+
 A cross-browser Manifest V3 extension for screening arbitrary web pages with [TypeSafe Jev](https://typesafe.ai). Import or paste a CSV, TSV, or JSON dataset, filter rows without leaving the page, then visit the remaining URLs in order. Page checks judge extracted text, and your own named expressions decide when a page matches. The run can pause for review or continue automatically.
 
 | Area | What it does |
@@ -268,3 +270,17 @@ Limitations: changing browser extension storage can make a ciphertext undecrypta
 - The run visits URLs sequentially and does not bypass paywalls, authentication, rate limits, or robots policies.
 - If the extension tab is closed, the run stops. On reopening, it restores paused; the current row is retried.
 - Desktop browsers are the supported target. Firefox for Android compatibility is untested.
+
+## License
+
+URL Sifter is released under the [MIT License](LICENSE). Copyright (c) 2026 RobertKHawley.
+
+Bundled third-party components remain under their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+URL Sifter is an independent project and is not affiliated with or endorsed by TypeSafe AI. TypeSafe, Jev, and related names are the property of their respective owners.
+
+## Credits and contributing
+
+Created by [RobertKHawley](https://github.com/RobertKHawley). Source code, issues, and release notes live at [github.com/RobertKHawley/URL-sifter](https://github.com/RobertKHawley/URL-sifter).
+
+Contributions are accepted under the MIT License. See [CONTRIBUTING.md](CONTRIBUTING.md).

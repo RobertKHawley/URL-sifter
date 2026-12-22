@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 const projectRoot = resolve(import.meta.dirname, "..");
@@ -47,6 +47,10 @@ for (const browser of browsers) {
 
   for (const icon of ["icon16.png", "icon32.png", "icon48.png", "icon128.png"]) {
     await access(resolve(outDir, "icons", icon));
+  }
+
+  for (const notice of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) {
+    await copyFile(resolve(projectRoot, notice), resolve(outDir, notice));
   }
 
   console.log(`Built ${browser} extension in dist/${browser}`);
