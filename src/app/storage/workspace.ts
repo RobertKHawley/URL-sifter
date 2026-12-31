@@ -17,6 +17,7 @@ export function toPersistedWorkspace(state: WorkspaceData, now = Date.now()): Pe
     pageExpressions: state.pageExpressions,
     reuseCachedLinks: state.reuseCachedLinks,
     settings: state.settings,
+    rowSelection: state.rowSelection,
     rows: state.rows.map((row) => ({
       ...row,
       page: row.page ? { ...row.page } : undefined,

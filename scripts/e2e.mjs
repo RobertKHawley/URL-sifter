@@ -72,7 +72,10 @@ const staticServer = createServer(async (request, response) => {
       response.end();
       return;
     }
-    if (url.pathname === "/demo/site/interrupt.html" && interruptHits++ === 0) {
+    if (
+      url.pathname === "/demo/site/interrupt.html" &&
+      (interruptHits++ === 0 || url.searchParams.has("challenge"))
+    ) {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       response.end(CHALLENGE_HTML);
       return;
@@ -359,6 +362,17 @@ try {
   await loadPresets.getByLabel("Close").click();
   assert.equal(await checkCard.locator(".input--title").inputValue(), "In stock");
 
+  // The start-button caret opens the row selection dialog.
+  await appPage.getByRole("button", { name: "Screening row options" }).click();
+  await appPage.getByRole("menuitem", { name: /Choose rows to screen/ }).click();
+  const rowDialog = appPage.getByRole("dialog", { name: "Choose rows to screen" });
+  await rowDialog.getByLabel("Rows to screen").fill("1");
+  await rowDialog.getByText(/1 row selected\. 1 row will be queued\./).waitFor();
+  await rowDialog.getByLabel(/Include rows excluded by pre-screen/).waitFor();
+  await rowDialog.getByLabel("Rows to screen").fill("nope");
+  await rowDialog.getByText(/is not a row number or range/).waitFor();
+  await rowDialog.getByRole("button", { name: "Cancel" }).click();
+
   // First run: handle the manual box selections for each new page layout.
   const selectionWatcher = watchManualSelections(browserContext);
   await appPage.getByRole("button", { name: /^Start screening$/ }).click();
@@ -558,6 +572,36 @@ try {
   await appPage.getByText(/1 of 1 queued rows processed/).waitFor({ timeout: 60_000 });
   await appPage.getByText(/Paused row 1/).first().waitFor({ timeout: 10_000 });
 
+  // A site-interrupted row can be skipped and the queue continues.
+  await appPage.locator(".step-link").filter({ hasText: "Data" }).click();
+  acceptNextDialog(appPage);
+  await appPage.getByRole("button", { name: "Replace data" }).click();
+  await appPage
+    .locator(".textarea--data")
+    .fill(
+      "Name\tCategory\tURL\nSkipped Challenge\tAudio\thttp://localhost:8000/demo/site/interrupt.html?challenge=1",
+    );
+  await appPage.getByRole("button", { name: "Parse data" }).click();
+  await appPage.getByText("Skipped Challenge").first().waitFor({ timeout: 10_000 });
+  await appPage
+    .locator('.field:has-text("URL column") select')
+    .selectOption({ label: "URL" });
+  await appPage.getByRole("button", { name: /Continue to pre-screen/ }).click();
+  await appPage.getByRole("button", { name: /Run pre-screen/ }).click();
+  await appPage.getByText("Pre-screen complete.").waitFor({ timeout: 30_000 });
+  await appPage.getByRole("button", { name: /Continue to page checks/ }).click();
+  await appPage.getByRole("button", { name: /^Start screening$/ }).click();
+  await appPage.getByText("Site interruption detected").waitFor({ timeout: 60_000 });
+  await appPage.getByRole("button", { name: "Skip page and continue" }).first().click();
+  await appPage.getByText(/1 of 1 queued rows processed/).waitFor({ timeout: 60_000 });
+  await appPage
+    .getByText(/Row 1 was skipped manually after a site interruption/)
+    .first()
+    .waitFor({ timeout: 10_000 });
+  await appPage.getByRole("button", { name: "View results" }).first().click();
+  await appPage.getByRole("table").last().waitFor();
+  assert.match(await appPage.locator(".results-table").innerText(), /Skipped/);
+
   // A manual selection marked as an error must not write a selector cache entry.
   await appPage.getByRole("button", { name: "Settings" }).first().click();
   const manualSettings = appPage.getByRole("dialog", { name: "Settings" });
@@ -610,6 +654,33 @@ try {
   const manualCacheSettings = appPage.getByRole("dialog", { name: "Settings" });
   await manualCacheSettings.getByText(/0 cached selections/).waitFor({ timeout: 10_000 });
   await manualCacheSettings.getByLabel("Close").click();
+
+  // Manual selection can trigger the site-interrupted state, then be skipped.
+  await appPage.locator(".step-link").filter({ hasText: "Data" }).click();
+  acceptNextDialog(appPage);
+  await appPage.getByRole("button", { name: "Replace data" }).click();
+  await appPage
+    .locator(".textarea--data")
+    .fill(
+      "Name\tCategory\tURL\nManual Interrupt\tAudio\thttp://localhost:8000/demo/site/item-b.html",
+    );
+  await appPage.getByRole("button", { name: "Parse data" }).click();
+  await appPage.getByText("Manual Interrupt").first().waitFor({ timeout: 10_000 });
+  await appPage
+    .locator('.field:has-text("URL column") select')
+    .selectOption({ label: "URL" });
+  await appPage.getByRole("button", { name: /Continue to pre-screen/ }).click();
+  await appPage.getByRole("button", { name: /Run pre-screen/ }).click();
+  await appPage.getByText("Pre-screen complete.").waitFor({ timeout: 30_000 });
+  await appPage.getByRole("button", { name: /Continue to page checks/ }).click();
+  await appPage.getByRole("button", { name: /^Start screening$/ }).click();
+  const interruptPicker = await findManualSelectionPage(browserContext, appPage);
+  await interruptPicker.getByRole("button", { name: "Site interrupted" }).click();
+  await appPage
+    .getByText("Site interrupted (manual)", { exact: true })
+    .waitFor({ timeout: 60_000 });
+  await appPage.getByRole("button", { name: "Skip page and continue" }).first().click();
+  await appPage.getByText(/1 of 1 queued rows processed/).waitFor({ timeout: 60_000 });
 
   // A page that claims an error is marked as an error without selector discovery or checks.
   const checkCallsBeforeErrorPage = mockRequests.filter((body) =>

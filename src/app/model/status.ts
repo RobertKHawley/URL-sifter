@@ -1,4 +1,6 @@
-import type { RowState, WorkspaceData } from "../../shared/types";
+import { parseHttpUrl } from "../../shared/url";
+import { parseRowSelection } from "../../shared/rowSelection";
+import type { RowSelection, RowState, WorkspaceData } from "../../shared/types";
 
 export function rowUrl(data: WorkspaceData, rowIndex: number): string {
   if (data.urlColumnIndex === null || !data.dataset) return "";
@@ -11,18 +13,34 @@ export function hasPrefilterConditions(
   return data.filters.length > 0 || data.prefilterExpressions.length > 0;
 }
 
-export function queueFromPrefilter(data: WorkspaceData): number[] {
+export function queueFromPrefilter(
+  data: WorkspaceData,
+  selection: RowSelection | undefined = data.rowSelection,
+): number[] {
+  const rowCount = data.dataset?.rows.length ?? 0;
+  let eligible: number[];
   if (!hasPrefilterConditions(data)) {
-    return (
+    eligible =
       data.dataset?.rows.flatMap((_, index) =>
         rowUrl(data, index).length > 0 ? [index] : [],
-      ) ?? []
-    );
+      ) ?? [];
+  } else if (selection?.includeExcluded) {
+    eligible =
+      data.dataset?.rows.flatMap((_, index) =>
+        parseHttpUrl(rowUrl(data, index)) ? [index] : [],
+      ) ?? [];
+  } else {
+    eligible = data.rows
+      .map((row, index) => ({ row, index }))
+      .filter(({ row }) => row.prefilter?.status === "passed")
+      .map(({ index }) => index);
   }
-  return data.rows
-    .map((row, index) => ({ row, index }))
-    .filter(({ row }) => row.prefilter?.status === "passed")
-    .map(({ index }) => index);
+
+  if (!selection?.rows.trim()) return eligible;
+  const parsed = parseRowSelection(selection.rows, rowCount);
+  if (!parsed.ok) return [];
+  const selected = new Set(parsed.indices);
+  return eligible.filter((index) => selected.has(index));
 }
 
 export type OverallStatusKey =
@@ -66,26 +84,6 @@ const STATUS_META: Record<OverallStatusKey, OverallStatus> = {
 
 export function overallRowStatus(row: RowState | undefined): OverallStatus {
   if (!row) return STATUS_META.not_screened;
-  const prefilter = row.prefilter;
-  if (prefilter) {
-    switch (prefilter.status) {
-      case "invalid_url":
-        return STATUS_META.invalid_url;
-      case "no_url":
-        return STATUS_META.no_url;
-      case "duplicate_url":
-        return STATUS_META.duplicate_url;
-      case "filtered":
-        return STATUS_META.filtered_out;
-      case "error":
-        return STATUS_META.error;
-      case "not_run":
-        break;
-      case "passed":
-        break;
-    }
-  }
-
   const page = row.page;
   if (page) {
     switch (page.status) {
@@ -108,6 +106,26 @@ export function overallRowStatus(row: RowState | undefined): OverallStatus {
     }
   }
 
+  const prefilter = row.prefilter;
+  if (prefilter) {
+    switch (prefilter.status) {
+      case "invalid_url":
+        return STATUS_META.invalid_url;
+      case "no_url":
+        return STATUS_META.no_url;
+      case "duplicate_url":
+        return STATUS_META.duplicate_url;
+      case "filtered":
+        return STATUS_META.filtered_out;
+      case "error":
+        return STATUS_META.error;
+      case "not_run":
+        break;
+      case "passed":
+        break;
+    }
+  }
+
   return prefilter?.status === "passed" ? STATUS_META.ready : STATUS_META.not_screened;
 }
 
@@ -123,19 +141,23 @@ export function summaryCounts(data: WorkspaceData) {
   data.rows.forEach((row, index) => {
     const prefilterPassed = row.prefilter?.status === "passed";
     const queuedWithoutConditions = noConditions && rowUrl(data, index).length > 0;
-    if (!noConditions && !prefilterPassed) return;
-    if (noConditions && !queuedWithoutConditions) return;
+    const eligible = noConditions ? queuedWithoutConditions : prefilterPassed;
+    const pageStatus = row.page?.status;
+    const hasPageActivity =
+      pageStatus !== undefined &&
+      pageStatus !== "not_queued";
+    if (!eligible && !hasPageActivity) return;
 
-    passed += 1;
-    if (row.page?.status === "queued" || row.page?.status === "visiting") queued += 1;
-    if (row.page?.status === "matched") matched += 1;
-    if (row.page?.status === "skipped") skipped += 1;
-    if (row.page?.status === "error") errors += 1;
+    if (eligible) passed += 1;
+    if (pageStatus === "queued" || pageStatus === "visiting") queued += 1;
+    if (pageStatus === "matched") matched += 1;
+    if (pageStatus === "skipped") skipped += 1;
+    if (pageStatus === "error") errors += 1;
     if (
-      row.page?.status === "matched" ||
-      row.page?.status === "skipped" ||
-      row.page?.status === "error" ||
-      row.page?.status === "stopped"
+      pageStatus === "matched" ||
+      pageStatus === "skipped" ||
+      pageStatus === "error" ||
+      pageStatus === "stopped"
     ) {
       visited += 1;
     }

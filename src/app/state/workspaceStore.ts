@@ -49,17 +49,18 @@ export function emptyRun(): RunState {
 
 function clearedScreeningResults(
   state: Pick<WorkspaceData, "rows">,
-): Pick<WorkspaceData, "rows" | "prefilter" | "run"> {
+): Pick<WorkspaceData, "rows" | "prefilter" | "run" | "rowSelection"> {
   return clearedResultsForRowCount(state.rows.length);
 }
 
 function clearedResultsForRowCount(
   rowCount: number,
-): Pick<WorkspaceData, "rows" | "prefilter" | "run"> {
+): Pick<WorkspaceData, "rows" | "prefilter" | "run" | "rowSelection"> {
   return {
     rows: Array.from({ length: rowCount }, () => ({})),
     prefilter: emptyProgress(),
     run: emptyRun(),
+    rowSelection: undefined,
   };
 }
 
@@ -112,6 +113,7 @@ export function emptyWorkspace(): WorkspaceData {
     pageExpressions: [],
     reuseCachedLinks: false,
     settings: { ...DEFAULT_SETTINGS },
+    rowSelection: undefined,
     rows: [],
     prefilter: emptyProgress(),
     run: emptyRun(),
@@ -407,7 +409,8 @@ interface WorkspaceStore extends WorkspaceData {
   finishPrefilter: (status: OperationProgress["status"], error?: string) => void;
   setPrefilterRow: (index: number, row: RowState["prefilter"]) => void;
   setCachedLink: (index: number, cachedLink: CachedLinkReuse | undefined) => void;
-  preparePageRun: (queue: number[], signature: string) => void;
+  setRowSelection: (selection: WorkspaceData["rowSelection"]) => void;
+  preparePageRun: (queue: number[], signature: string, options?: { preserveOutsideQueue?: boolean }) => void;
   updateRun: (patch: Partial<RunState>) => void;
   setPageRow: (index: number, page: RowState["page"]) => void;
   updatePageRow: (index: number, updater: (page: NonNullable<RowState["page"]>) => NonNullable<RowState["page"]>) => void;
@@ -494,6 +497,13 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
         ...record.settings,
         selectorMode: normalizeSelectorMode(record.settings?.selectorMode),
       },
+      rowSelection:
+        record.rowSelection && typeof record.rowSelection.rows === "string"
+          ? {
+              rows: record.rowSelection.rows,
+              includeExcluded: Boolean(record.rowSelection.includeExcluded),
+            }
+          : undefined,
       rows: migratedRows,
       prefilter,
       run,
@@ -521,6 +531,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       dataset: nextDataset,
       urlColumnIndex,
       filters: resolveFilterColumns(state.filters, dataset.columns, previousColumns),
+      rowSelection: undefined,
       rows: nextDataset.rows.map(() => ({})),
       prefilter: emptyProgress(),
       run: emptyRun(),
@@ -535,6 +546,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       urlColumnIndex: null,
       filters: [],
       prefilterExpressions: [],
+      rowSelection: undefined,
       rows: [],
       prefilter: emptyProgress(),
       run: emptyRun(),
@@ -894,6 +906,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
         startedAt: Date.now(),
         configSignature,
       },
+      rowSelection: undefined,
       run: emptyRun(),
       activeStep: "prefilter",
     })),
@@ -925,10 +938,14 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       rows: updateRow(state.rows, index, (row) => ({ ...row, cachedLink })),
     })),
 
-  preparePageRun: (queue, configSignature) => {
+  setRowSelection: (rowSelection) => set({ rowSelection }),
+
+  preparePageRun: (queue, configSignature, options = {}) => {
     const queueSet = new Set(queue);
     const rows = get().rows.map((row, index) => {
-      if (!queueSet.has(index)) return { ...row, page: undefined };
+      if (!queueSet.has(index)) {
+        return options.preserveOutsideQueue ? row : { ...row, page: undefined };
+      }
       return {
         ...row,
         page: { status: "queued" as const, checks: {}, extractions: {} },

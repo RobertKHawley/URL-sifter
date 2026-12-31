@@ -13,7 +13,7 @@ export type SelectorMode =
   | "automatic"
   | "automatic-first";
 
-export type ManualPickStatus = "selected" | "skipped" | "error";
+export type ManualPickStatus = "selected" | "skipped" | "error" | "interrupted";
 
 export interface ManualPickResult {
   status: ManualPickStatus;
@@ -234,6 +234,15 @@ export interface PageInterruption {
   kind: PageInterruptionKind;
   message: string;
   detail?: string;
+  /** The interruption was triggered manually during text selection. */
+  manual?: boolean;
+}
+
+export interface RowSelection {
+  /** 1-based row numbers or ranges, e.g. "1-20, 35". Empty means all eligible rows. */
+  rows: string;
+  /** Include rows excluded by pre-screening when they have a valid http(s) URL. */
+  includeExcluded: boolean;
 }
 
 export type ExtractionSource = "cache" | "ai" | "manual" | "fallback" | "page" | "none";
@@ -329,6 +338,8 @@ export interface WorkspaceData {
   pageExpressions: LogicExpression[];
   reuseCachedLinks: boolean;
   settings: Settings;
+  /** Optional row subset selected for the next screening run. */
+  rowSelection?: RowSelection;
   rows: RowState[];
   prefilter: OperationProgress;
   run: RunState;
@@ -352,6 +363,7 @@ export interface PersistedWorkspace {
   pageRule?: LogicRule;
   reuseCachedLinks?: boolean;
   settings: Settings;
+  rowSelection?: RowSelection;
   rows: Array<Omit<RowState, never>>;
   prefilter: OperationProgress;
   run: RunState;

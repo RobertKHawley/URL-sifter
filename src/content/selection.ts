@@ -95,7 +95,7 @@ export function pickTargetBoxes(
 
     const reason = document.createElement("div");
     reason.textContent =
-      "Hover to highlight the most specific box under the cursor. If a larger box covers the one you want, press Tab or Shift+Tab to cycle overlapping boxes, then click to select or deselect. Use Mark as error if no box contains the right text; no selector will be cached.";
+      "Hover to highlight the most specific box under the cursor. If a larger box covers the one you want, press Tab or Shift+Tab to cycle overlapping boxes, then click to select or deselect. Use Site interrupted if this page is blocked or rate-limited; the run will pause so you can retry or skip it. Use Mark as error if no box contains the right text; no selector will be cached.";
     reason.style.cssText = "color:#cbd5e1;margin-bottom:8px;";
 
     const description = document.createElement("div");
@@ -123,6 +123,16 @@ export function pickTargetBoxes(
       "color:#fecaca",
       "border-color:#7f1d1d",
       "background:rgba(127,29,29,0.28)",
+    ].join(";");
+
+    const siteInterrupted = document.createElement("button");
+    siteInterrupted.type = "button";
+    siteInterrupted.textContent = "Site interrupted";
+    siteInterrupted.style.cssText = [
+      buttonStyle(false),
+      "color:#fde68a",
+      "border-color:#92400e",
+      "background:rgba(146,64,14,0.28)",
     ].join(";");
 
     const skip = document.createElement("button");
@@ -303,6 +313,9 @@ export function pickTargetBoxes(
       finish({ status: "selected", selectors: [...selected.values()] }),
     );
     skip.addEventListener("click", () => finish({ status: "skipped", selectors: [] }));
+    siteInterrupted.addEventListener("click", () =>
+      finish({ status: "interrupted", selectors: [] }),
+    );
     markError.addEventListener("click", () => {
       if (
         !window.confirm(
@@ -319,7 +332,7 @@ export function pickTargetBoxes(
     });
     header.addEventListener("pointerdown", onPointerDown);
 
-    buttons.append(markError, skip, done);
+    buttons.append(markError, siteInterrupted, skip, done);
     panel.append(header, reason);
     if (targetDescription.trim()) panel.append(description);
     panel.append(boxCounter, count, buttons);

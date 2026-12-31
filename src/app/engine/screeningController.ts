@@ -51,6 +51,8 @@ import { useWorkspaceStore } from "../state/workspaceStore";
 import { getApiKey } from "../storage/apiKey";
 import { deleteCachedLink, putCachedLink } from "../storage/linkCache";
 import { parseHttpUrl } from "../../shared/url";
+import { manualInterruption } from "../../shared/interruption";
+import { hasCustomRowSelection } from "../../shared/rowSelection";
 import {
   deleteCachedSelector,
   getCachedSelector,
@@ -88,6 +90,16 @@ export class ManualSelectionError extends Error {
     );
     this.name = "ManualSelectionError";
     this.targetName = targetName;
+  }
+}
+
+export class ManualInterruptionError extends Error {
+  readonly interruption: PageInterruption;
+
+  constructor() {
+    super("The page was marked as site interrupted during manual selection.");
+    this.name = "ManualInterruptionError";
+    this.interruption = manualInterruption();
   }
 }
 
@@ -199,17 +211,25 @@ async function visitAndEvaluatePage(input: {
     };
   }
 
-  const extraction = await extractPageContent({
-    client,
-    tabId,
-    prepared,
-    targets,
-    checks,
-    settings,
-    signal,
-    usage,
-    initialFullText: fullPageText,
-  });
+  let extraction: PageExtractionOutcome;
+  try {
+    extraction = await extractPageContent({
+      client,
+      tabId,
+      prepared,
+      targets,
+      checks,
+      settings,
+      signal,
+      usage,
+      initialFullText: fullPageText,
+    });
+  } catch (error) {
+    if (error instanceof ManualInterruptionError) {
+      return { kind: "blocked", prepared, interruption: error.interruption };
+    }
+    throw error;
+  }
   if (!Object.values(extraction.texts).some((text) => text.trim().length > 0)) {
     throw new Error("No visible text was found for this page's targets.");
   }
@@ -412,7 +432,9 @@ export async function startScreening(): Promise<void> {
 
     const tabId = await ensureRunnerTab(data.run.runnerTabId);
     const signature = runSignature(data);
-    useWorkspaceStore.getState().preparePageRun(queue, signature);
+    useWorkspaceStore.getState().preparePageRun(queue, signature, {
+      preserveOutsideQueue: hasCustomRowSelection(data.rowSelection),
+    });
     useWorkspaceStore.getState().updateRun({ runnerTabId: tabId });
     logActivity({
       level: "info",
@@ -654,7 +676,7 @@ export async function retryPageVisit(rowIndex: number): Promise<void> {
         store.updatePageRow(rowIndex, (page) => ({
           ...page,
           status: "blocked",
-          note: "Resolve the site interruption, then retry this row.",
+          note: outcome.interruption.message,
           finishedAt: Date.now(),
         }));
         setRetryError(outcome.interruption.message);
@@ -786,32 +808,42 @@ export async function skipPageManually(
   if (activeController) return;
   const state = useWorkspaceStore.getState();
   const page = state.rows[rowIndex]?.page;
-  if (!page || page.status !== "matched") return;
+  if (!page || (page.status !== "matched" && page.status !== "blocked")) return;
+  const interrupted = page.status === "blocked";
 
   state.updatePageRow(rowIndex, (current) => ({
     ...current,
     status: "skipped",
     manualSkip: true,
-    note: [current.note, "Skipped manually after review."].filter(Boolean).join(" "),
+    note: [
+      current.note,
+      interrupted
+        ? "Skipped manually after site interruption."
+        : "Skipped manually after review.",
+    ]
+      .filter(Boolean)
+      .join(" "),
   }));
   let cacheUpdated = false;
-  try {
-    if (page.visitedUrl) {
-      const entry = await putCachedLink({
-        url: page.visitedUrl,
-        status: "skipped",
-        title: page.pageTitle,
-        manualSkip: true,
+  if (!interrupted) {
+    try {
+      if (page.visitedUrl) {
+        const entry = await putCachedLink({
+          url: page.visitedUrl,
+          status: "skipped",
+          title: page.pageTitle,
+          manualSkip: true,
+        });
+        cacheUpdated = entry !== null;
+      }
+    } catch (error) {
+      logActivity({
+        level: "warning",
+        kind: "link-cache",
+        message: "Could not update the link cache after a manual skip.",
+        detail: error instanceof Error ? error.message : String(error),
       });
-      cacheUpdated = entry !== null;
     }
-  } catch (error) {
-    logActivity({
-      level: "warning",
-      kind: "link-cache",
-      message: "Could not update the link cache after a manual skip.",
-      detail: error instanceof Error ? error.message : String(error),
-    });
   }
   if (cacheUpdated) {
     state.setCachedLink(rowIndex, { status: "skipped", cachedAt: Date.now() });
@@ -819,7 +851,9 @@ export async function skipPageManually(
   logActivity({
     level: "info",
     kind: "skip",
-    message: `Row ${rowIndex + 1} was skipped manually.`,
+    message: interrupted
+      ? `Row ${rowIndex + 1} was skipped manually after a site interruption.`
+      : `Row ${rowIndex + 1} was skipped manually.`,
     detail: page.pageTitle || page.visitedUrl,
   });
 
@@ -829,6 +863,14 @@ export async function skipPageManually(
       status: "paused_user",
       note: "Match skipped manually. Continuing the queue.",
       lastMatchRow: undefined,
+    });
+  } else if (current.run.status === "paused_blocked" && current.run.currentRow === rowIndex) {
+    current.updateRun({
+      status: "paused_user",
+      index: Math.min(current.run.queue.length, current.run.index + 1),
+      currentRow: undefined,
+      interruption: undefined,
+      note: "Interrupted page skipped manually. Continuing the queue.",
     });
   }
   if (options.continueRun) {
@@ -1355,6 +1397,15 @@ async function extractPageContent(input: {
       target.description,
       signal,
     );
+    if (selection.status === "interrupted") {
+      logActivity({
+        level: "warning",
+        kind: "selector-manual",
+        message: `Marked “${target.name}” as site interrupted during manual selection.`,
+        detail: "Site interrupted (manual).",
+      });
+      throw new ManualInterruptionError();
+    }
     if (selection.status === "error") {
       logActivity({
         level: "warning",

@@ -317,3 +317,55 @@ describe("workspace condition editing", () => {
     expect(state.settings.baseUrl).toBe("https://custom.example");
   });
 });
+
+describe("screening row selection", () => {
+  beforeEach(() => {
+    useWorkspaceStore.setState({ ...emptyWorkspace(), hydrated: true });
+  });
+
+  it("stores and persists a row selection", async () => {
+    useWorkspaceStore.getState().setRowSelection({ rows: "2-4", includeExcluded: true });
+    expect(useWorkspaceStore.getState().rowSelection).toEqual({
+      rows: "2-4",
+      includeExcluded: true,
+    });
+
+    const { toPersistedWorkspace } = await import("../storage/workspace");
+    const persisted = toPersistedWorkspace(useWorkspaceStore.getState());
+    expect(persisted.rowSelection).toEqual({ rows: "2-4", includeExcluded: true });
+  });
+
+  it("clears the row selection when the dataset or pre-screen changes", () => {
+    useWorkspaceStore.getState().setRowSelection({ rows: "1", includeExcluded: false });
+    useWorkspaceStore.getState().applyDataset("URL\nhttps://example.com", {
+      columns: ["URL"],
+      rows: [["https://example.com"]],
+    });
+    expect(useWorkspaceStore.getState().rowSelection).toBeUndefined();
+
+    useWorkspaceStore.getState().setRowSelection({ rows: "1", includeExcluded: false });
+    useWorkspaceStore.getState().startPrefilter(1, "sig");
+    expect(useWorkspaceStore.getState().rowSelection).toBeUndefined();
+  });
+
+  it("keeps results outside the queue for a custom subset run", () => {
+    useWorkspaceStore.setState({
+      ...emptyWorkspace(),
+      hydrated: true,
+      dataset: {
+        columns: ["URL"],
+        rows: [["https://example.com/1"], ["https://example.com/2"]],
+      },
+      urlColumnIndex: 0,
+      rows: [
+        { page: { status: "matched", checks: {}, extractions: {} } },
+        { page: { status: "matched", checks: {}, extractions: {} } },
+      ],
+    });
+    useWorkspaceStore.getState().preparePageRun([1], "sig", { preserveOutsideQueue: true });
+    const state = useWorkspaceStore.getState();
+    expect(state.rows[0]?.page?.status).toBe("matched");
+    expect(state.rows[1]?.page?.status).toBe("queued");
+    expect(state.run.queue).toEqual([1]);
+  });
+});

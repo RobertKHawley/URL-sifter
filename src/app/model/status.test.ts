@@ -136,3 +136,56 @@ describe("queue and summary", () => {
     });
   });
 });
+
+describe("row selection queue", () => {
+  const workspace = makeWorkspace([
+    row({ prefilter: { status: "passed", checks: {} } }),
+    row({ prefilter: { status: "filtered", checks: {} } }),
+    row({ prefilter: { status: "passed", checks: {} } }),
+    row({ prefilter: { status: "error", checks: {} } }),
+  ]);
+
+  it("intersects selected rows with pre-screen-passed rows by default", () => {
+    expect(
+      queueFromPrefilter(workspace, { rows: "2-4", includeExcluded: false }),
+    ).toEqual([2]);
+  });
+
+  it("can include rows excluded by pre-screen when they have a valid URL", () => {
+    expect(
+      queueFromPrefilter(workspace, { rows: "2-4", includeExcluded: true }),
+    ).toEqual([1, 2, 3]);
+  });
+
+  it("keeps dataset order regardless of how rows were listed", () => {
+    expect(
+      queueFromPrefilter(workspace, { rows: "3, 1", includeExcluded: false }),
+    ).toEqual([0, 2]);
+  });
+
+  it("returns an empty queue for an invalid row selection", () => {
+    expect(queueFromPrefilter(workspace, { rows: "nope", includeExcluded: false })).toEqual([]);
+  });
+});
+
+describe("included pre-screen excluded rows", () => {
+  const workspace = makeWorkspace([
+    row({
+      prefilter: { status: "filtered", checks: {} },
+      page: { status: "matched", checks: {}, extractions: {} },
+    }),
+    row({ prefilter: { status: "filtered", checks: {} } }),
+  ]);
+
+  it("shows the page outcome when an excluded row was screened explicitly", () => {
+    expect(overallRowStatus(workspace.rows[0]).key).toBe("matched");
+    expect(overallRowStatus(workspace.rows[1]).key).toBe("filtered_out");
+    expect(summaryCounts(workspace)).toMatchObject({
+      total: 2,
+      passed: 0,
+      visited: 1,
+      matched: 1,
+      notQueued: 2,
+    });
+  });
+});

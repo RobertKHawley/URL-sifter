@@ -1,20 +1,20 @@
 import type { WorkspaceData } from "../../shared/types";
-import { startScreening } from "../engine/screeningController";
 import { hasPrefilterConditions, queueFromPrefilter } from "../model/status";
-import { hasPageResults, screeningIssues } from "../model/validation";
+import { hasCustomRowSelection } from "../../shared/rowSelection";
+import { screeningIssues } from "../model/validation";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { ConditionCard } from "./ConditionCard";
 import { ExpressionListEditor } from "./ExpressionListEditor";
 import {
   ActivityIcon,
   ListChecksIcon,
-  PlayIcon,
   PlusIcon,
   SparklesIcon,
   TargetIcon,
   TrashIcon,
 } from "./icons";
 import { Badge, Button, Callout, Card, Details, Field } from "./ui";
+import { ScreeningStartButton } from "./ScreeningStartButton";
 
 export function ChecksStep({
   hasApiKey,
@@ -67,20 +67,7 @@ export function ChecksStep({
   const queueSize = queueFromPrefilter(state as WorkspaceData).length;
   const prefilterReady =
     !hasPrefilterConditions(state as WorkspaceData) || prefilter.status === "done";
-  const pageResultsExist = hasPageResults(state as WorkspaceData);
-
-  const handleStart = () => {
-    if (issues.length > 0) return;
-    if (
-      (pageResultsExist || run.status !== "idle") &&
-      !window.confirm(
-        "Start a fresh screening run? Existing page results will be cleared. This does not affect pre-screen results.",
-      )
-    ) {
-      return;
-    }
-    void startScreening();
-  };
+  const hasCustomSelection = hasCustomRowSelection(state.rowSelection);
 
   return (
     <div className="step-stack">
@@ -308,6 +295,12 @@ export function ChecksStep({
               ? "A page must pass every enabled check and every page expression. Run behavior is in Settings."
               : "Finish pre-screening to build the queue."}
           </span>
+          {hasCustomSelection && prefilterReady ? (
+            <span className="subtle">
+              Row selection: {state.rowSelection?.rows.trim() || "all rows"}
+              {state.rowSelection?.includeExcluded ? " (including rows excluded by pre-screen)" : ""}.
+            </span>
+          ) : null}
         </div>
         <div className="button-row">
           <Button variant="ghost" onClick={() => setActiveStep("prefilter")}>
@@ -316,9 +309,7 @@ export function ChecksStep({
           <Button variant="ghost" onClick={onOpenSettings}>
             Run settings
           </Button>
-          <Button variant="primary" onClick={handleStart} disabled={issues.length > 0}>
-            <PlayIcon size={16} /> {run.status === "idle" ? "Start screening" : "Start new screening"}
-          </Button>
+          <ScreeningStartButton disabled={issues.length > 0} />
         </div>
       </div>
     </div>

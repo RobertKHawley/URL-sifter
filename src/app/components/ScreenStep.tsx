@@ -5,10 +5,10 @@ import {
   pauseScreening,
   retryCurrentPage,
   skipPageManually,
-  startScreening,
   stopScreening,
 } from "../engine/screeningController";
 import { activateTab } from "../engine/contentBridge";
+import { hasCustomRowSelection } from "../../shared/rowSelection";
 import { overallRowStatus, queueFromPrefilter } from "../model/status";
 import { runIsStale } from "../model/signatures";
 import { screeningIssues } from "../model/validation";
@@ -40,6 +40,7 @@ import {
   ProgressBar,
   StatusBadge,
 } from "./ui";
+import { ScreeningStartButton } from "./ScreeningStartButton";
 
 export function ScreenStep({
   hasApiKey,
@@ -143,10 +144,16 @@ export function ScreenStep({
               </div>
             </div>
             <div className="button-row">
-              <Button variant="primary" onClick={() => void startScreening()}>
-                <PlayIcon size={16} /> Start screening
-              </Button>
+              <ScreeningStartButton />
             </div>
+            {hasCustomRowSelection(state.rowSelection) ? (
+              <p className="subtle">
+                Row selection: {state.rowSelection?.rows.trim() || "all rows"}
+                {state.rowSelection?.includeExcluded
+                  ? " (including rows excluded by pre-screen)"
+                  : ""}.
+              </p>
+            ) : null}
           </Card>
         )}
       </div>
@@ -248,12 +255,22 @@ export function ScreenStep({
       {run.status === "paused_blocked" && run.interruption ? (
         <Callout
           tone="warning"
-          title="Site interruption detected"
+          title={run.interruption.manual ? "Site interrupted (manual)" : "Site interruption detected"}
           action={
             <div className="button-row">
               <Button onClick={() => void continueScreening()} disabled={actionsDisabled}>
                 <RefreshIcon size={16} /> Retry page
               </Button>
+              {run.currentRow !== undefined ? (
+                <Button
+                  onClick={() =>
+                    void skipPageManually(run.currentRow!, { continueRun: true })
+                  }
+                  disabled={actionsDisabled}
+                >
+                  <XIcon size={16} /> Skip page and continue
+                </Button>
+              ) : null}
               {run.runnerTabId !== undefined ? (
                 <Button variant="ghost" onClick={() => void activateTab(run.runnerTabId!)}>
                   <ExternalIcon size={16} /> Open runner tab
@@ -265,7 +282,8 @@ export function ScreenStep({
           <p>{run.interruption.message}</p>
           <p className="subtle">
             The run is paused so a rate limit can pass or you can complete a robot check. Resolve
-            it in the runner tab, then retry; the page and its text extraction will run again.
+            it in the runner tab, then retry; or skip this page and continue with the remaining
+            rows.
           </p>
         </Callout>
       ) : null}

@@ -511,6 +511,92 @@ p {
   border-color: #fca5a5;
 }
 
+.split-button {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.split-button-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.split-button-caret {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left-color: rgba(255, 255, 255, 0.35);
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.split-button-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 220px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 18px 40px -18px rgba(8, 15, 27, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.split-button-menu button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.split-button-menu button:hover {
+  background: var(--surface-tint);
+}
+
+.checkbox-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  cursor: pointer;
+}
+
+.checkbox-field input {
+  margin-top: 2px;
+  flex: 0 0 auto;
+}
+
+.checkbox-field strong {
+  display: block;
+  font-size: 0.82rem;
+}
+
+.checkbox-field small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.73rem;
+  line-height: 1.4;
+}
+
+.modal-actions {
+  justify-content: flex-end;
+}
+
 .icon-button {
   appearance: none;
   border: 1px solid transparent;

@@ -747,16 +747,25 @@ function RowDetail({
               <div className="button-row">
                 {page.cached ? <Badge tone="info">cached outcome</Badge> : null}
                 {page.manualSkip ? <Badge tone="warn">skipped manually</Badge> : null}
-                {page.status === "matched" ? (
+                {page.status === "matched" || page.status === "blocked" ? (
                   <Button
                     size="sm"
                     variant="danger"
+                    disabled={!retryAllowed}
                     onClick={() => {
-                      if (!window.confirm("Mark this matched page as skipped?")) return;
+                      if (
+                        !window.confirm(
+                          page.status === "blocked"
+                            ? "Mark this interrupted page as skipped?"
+                            : "Mark this matched page as skipped?",
+                        )
+                      ) {
+                        return;
+                      }
                       void skipPageManually(rowIndex);
                     }}
                   >
-                    Skip match
+                    {page.status === "blocked" ? "Skip page" : "Skip match"}
                   </Button>
                 ) : null}
               </div>

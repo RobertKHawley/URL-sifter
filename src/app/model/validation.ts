@@ -6,6 +6,7 @@ import {
   ruleNeedsColumn,
 } from "../../shared/filterRule";
 import { validateLogicRule } from "../../shared/logic";
+import { parseRowSelection } from "../../shared/rowSelection";
 import type { WorkspaceData } from "../../shared/types";
 import { hasPrefilterConditions, queueFromPrefilter } from "./status";
 import { prefilterIsStale } from "./signatures";
@@ -251,6 +252,13 @@ export function screeningIssues(data: WorkspaceData, hasApiKey: boolean): string
   ];
 
   if (!hasApiKey) issues.push("Add your TypeSafe API key in Settings.");
+  if (data.rowSelection?.rows.trim()) {
+    const parsed = parseRowSelection(
+      data.rowSelection.rows,
+      data.dataset?.rows.length ?? 0,
+    );
+    if (!parsed.ok) issues.push(`Rows to screen: ${parsed.error}`);
+  }
   if (hasPrefilterConditions(data)) {
     if (prefilterIsStale(data)) {
       issues.push("The pre-screen settings changed after pre-screening. Re-run pre-screening.");

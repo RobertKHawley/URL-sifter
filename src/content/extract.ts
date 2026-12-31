@@ -141,10 +141,15 @@ export function detectPageInterruption(): PageInterruption | null {
   const text = normalizeVisibleText(
     document.body?.innerText ?? document.documentElement?.innerText ?? "",
   );
+  const main = document.querySelector("main, [role='main'], article");
+  const mainText = main
+    ? normalizeVisibleText((main as HTMLElement).innerText ?? main.textContent ?? "")
+    : "";
   return detectInterruptionSignal({
     url: location.href,
     title: pageTitle(),
     text,
+    mainText: mainText || undefined,
     hasChallengeFrame: Boolean(
       document.querySelector(
         'iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], iframe[src*="challenge"]',
